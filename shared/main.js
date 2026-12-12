@@ -56,7 +56,19 @@
     /\b(word|char(?:acter)?) (?:limit|count|max(?:imum)?)\s*(?:of|is|:)?\s*(\d{2,5})\b/i,
   ];
   const toNum = (s) => (s == null ? NaN : /^\d/.test(s) ? Number(s) : NUM_WORDS[s.toLowerCase()] ?? NaN);
+  // A label that reads as a question however short (see the main pass).
+  const QUESTION_START = /^(why|what|how|tell|describe|share|explain|walk)\b/;
+  const questionLike = (f) => /\?\s*$/.test(String(f.label || "").trim()) || QUESTION_START.test(f.nl || "") || !!draftKind(f);
+  // A one-line box: 1-2 sentences, within its maxlength when it has one (textareas keep their length).
+  const oneLine = (f) => f.type === "text";
+  const maxLen = (f) => (oneLine(f) && f.ctrl?.maxLength > 0 && f.ctrl.maxLength < 100000 ? f.ctrl.maxLength : 0);
   function draftLimit(f) {
+    const stated = statedLimit(f);
+    if (stated || !oneLine(f)) return stated;
+    const m = maxLen(f);
+    return { n: 2, unit: "sentences", text: `1-2 sentences (a one-line box${m ? `, at most ${m} characters` : ""})` };
+  }
+  function statedLimit(f) {
     const text = `${f.label || ""} ${f.desc || ""}`;
     for (const [i, rx] of LIMIT_RXS.entries()) {
       const m = text.match(rx);
@@ -89,6 +101,9 @@
   // single-line box and went to the regular call): these kinds are drafted in a textarea or a text box alike.
   const DRAFT_KINDS = [
     ["motivation", /^why (do you want|would you like|are you (interested|applying|excited)|us\b|this (role|position|company|team|job|opportunity)|join|work (at|for|here|with)|now\b)|\bwhy (are you )?(interested|excited) in\b|\bwhy now\b|\bwhat (excites|interests|draws|attracts|motivates) you\b|^why (\w+ ){1,4}(specifically|in particular)\b|\bwhy do you want to (work|join)\b/],
+    // "Why You?", "Why should we hire you?", "What makes you a good fit?" (Ashby one-line boxes were skipped as "not a question").
+    ["why you (fit)", /^why (you|me)$|^why (should|would) we (hire|choose|pick|select) you\b|^why (are|would) you (be )?(a |the )?(good|great|right|strong|best|ideal) (fit|candidate|match)\b|\bwhat makes you (a |an |the )?(good|great|right|strong|ideal|best|unique|qualified|stand out)\b/],
+    ["anything else", /^(is there )?anything else\b/],
     ["describe a time", /\b(describe|tell (me|us) about|share|walk (me|us) through) (a|an|one) (time|situation|moment|occasion)\b|\bgive (me |us )?an example of (a|an) (time|situation)\b/],
     ["challenge", /\b(challenge|obstacle|setback|failure|mistake|conflict|disagreement|hardest (problem|thing|bug))\b.{0,40}\b(you (faced|overcame|solved|encountered|handled|resolved|made|had|worked on)|and how you)\b|\bhardest (problem|thing|bug|challenge)\b/],
     ["project", /\b(side|personal|hobby|passion) projects?\b|\ba project (you|that you|youve|you ve)\b|\bprojects? (you|youve|you ve|you have) (worked on|built|are proud of|re proud of|created|made|shipped)\b|\bsomething you (built|made|created|shipped)\b/],
@@ -100,7 +115,9 @@
     if (AAF.AVAILABILITY_Q?.test(f.nl)) return "";
     // A single-line box asking for a link ("Link to something you built") takes a URL, never a paragraph.
     if (AAF.isLinkBox?.(f)) return "";
-    const k = DRAFT_KINDS.find(([, rx]) => rx.test(f.nl))?.[0] || "";
+    // "Why <company>?" (the page's company names): motivation.
+    const why = /^why (.{2,40})$/.exec(f.nl);
+    const k = DRAFT_KINDS.find(([, rx]) => rx.test(f.nl))?.[0] || (why && (AAF.pageCompanies?.() || []).includes(why[1]) ? "motivation" : "");
     // Named kinds pass the link words ("... include a GitHub link"); the other NO_DRAFT topics still block.
     if (k) return noDraftTopic(f.nl) ? "" : k;
     return f.type === "textarea" && !noDraftTopic(f.nl) && !NO_DRAFT_LINK.test(f.nl) ? "open-ended (textarea)" : "";
@@ -779,7 +796,10 @@
         }
         // A fixed education label is a question however short ("CGPA", an optional text box, was skipped here without a
         // word: it never reached the education fallback below).
-        const isQuestion = f.required || f.label.length > 25 || ["radio", "dropdown", "textarea", "checkgroup"].includes(f.type) || !!globalThis.AAF_LEARN_RULES?.eduFixedLabel(f.label);
+        // A short optional one-line box is a question too when its label reads as one ("Why Us?", "Why You?" on Ashby
+        // were skipped as "not a question"): a "?", a Why / What / How / Tell / Describe / Share start, or a draft kind.
+        // A bare "Website" / "Portfolio" / "Pronouns" stays as before (its own rule, else not a question).
+        const isQuestion = f.required || f.label.length > 25 || ["radio", "dropdown", "textarea", "checkgroup"].includes(f.type) || !!globalThis.AAF_LEARN_RULES?.eduFixedLabel(f.label) || questionLike(f);
         if (!isQuestion || !f.label) continue;
         const hit = AAF.findLearnedFor(f, learned);
         if (hit && (await setField(f, hit.a))) {
@@ -1222,6 +1242,17 @@
               } else {
                 tooLong = true;
                 dbg(`Claude drafts: ${f.label.slice(0, 60)}: still ${countOf(text, lim)} ${lim.unit} after the rewrite and its first sentence alone is over "${lim.text}"; not cut mid-sentence, left as is for you to shorten (yellow)`);
+              }
+            }
+            const ml = maxLen(f);
+            if (ml && text.length > ml) {
+              const cut = withinLimit(text, { n: ml, unit: "characters" });
+              if (cut) {
+                dbg(`Claude drafts: ${f.label.slice(0, 60)}: ${text.length} characters, the box takes ${ml}; cut at a sentence end to ${cut.length}`);
+                text = cut;
+              } else {
+                tooLong = true;
+                dbg(`Claude drafts: ${f.label.slice(0, 60)}: ${text.length} characters, the box takes ${ml} and the first sentence alone is longer; not cut mid-sentence, left for you to shorten (yellow)`);
               }
             }
             const selfDraft = AI_SELF.exec(norm(text));

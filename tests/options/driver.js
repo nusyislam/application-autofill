@@ -682,6 +682,46 @@
       check("a fixed answer equal to its default is not pushed onto yours", p.answers.travel === "Maximum");
       check("summary", /^Filled 5 empty fields, replaced 3, added 1 job/.test($("#importStatus").textContent) && /settings imported\.$/.test($("#importStatus").textContent), $("#importStatus").textContent);
     },
+    // Earliest start date (Fixed answers, next to Notice period): a date input stored as YYYY-MM-DD, saved, exported,
+    // imported (only empty / replace) like the other fixed answers.
+    async "start-date"() {
+      const el = $('[data-k="answers.earliestStart"]');
+      const notice = $('[data-k="answers.noticePeriod"]');
+      check("Earliest start date is a date input in Fixed answers, right after Notice period", !!el && el.type === "date" && !!el.closest("#secFixed") && notice.closest("label").nextElementSibling === el.closest("label"));
+      check("its help text", el.closest("label").querySelector(".help")?.textContent === "Used for start date / availability questions. Leave empty to answer them yourself.", el.closest("label").querySelector(".help")?.textContent);
+      check("empty by default (no value stored)", el.value === "" && !store().profile.answers.earliestStart);
+      el.value = "2027-06-01";
+      el.dispatchEvent(new Event("input", { bubbles: true }));
+      el.dispatchEvent(new Event("change", { bubbles: true }));
+      check("an edit counts as unsaved", unsavedShown());
+      click("#save");
+      await until(() => store().profile?.answers?.earliestStart === "2027-06-01");
+      check("Save stores it as YYYY-MM-DD", store().profile.answers.earliestStart === "2027-06-01", store().profile.answers.earliestStart);
+      let exported = null;
+      const orig = URL.createObjectURL;
+      URL.createObjectURL = (b) => { b.text().then((t) => (exported = t)); return orig.call(URL, b); };
+      click("#export");
+      await until(() => exported);
+      URL.createObjectURL = orig;
+      check("the backup export holds it", JSON.parse(exported || "{}").profile?.answers?.earliestStart === "2027-06-01");
+      const BK = { profile: { firstName: "Test", answers: { earliestStart: "2027-09-15" } }, settings: {}, learned: [] };
+      await chooseBackup(BK);
+      click("#impGo");
+      await until(() => !$("#importDlg").open);
+      await settle();
+      check("import, only empty fields: yours is kept", store().profile.answers.earliestStart === "2027-06-01" && el.value === "2027-06-01", store().profile.answers.earliestStart);
+      await chooseBackup(BK);
+      $('input[name="impMode"][value="replace"]').click();
+      click("#impGo");
+      await until(() => !$("#importDlg").open);
+      await settle();
+      check("import, Replace: the backup's date is stored and shown", store().profile.answers.earliestStart === "2027-09-15" && $('[data-k="answers.earliestStart"]').value === "2027-09-15", store().profile.answers.earliestStart);
+      el.value = "";
+      el.dispatchEvent(new Event("change", { bubbles: true }));
+      click("#save");
+      await until(() => store().profile?.answers?.earliestStart === "");
+      check("cleared and saved: empty again (start-date questions are yours)", store().profile.answers.earliestStart === "");
+    },
     async "import-cancel"() {
       const before = JSON.stringify(store());
       await chooseBackup(BACKUP);

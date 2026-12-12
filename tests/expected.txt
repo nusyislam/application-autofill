@@ -992,3 +992,61 @@ greenhouse-learn-reuse-other :: Have you ever been subject to disciplinary actio
 greenhouse-learn-reuse-other :: Why do you want to work here? => = "A draft answer from my real background." mark=review
 gem-learn-reuse :: Have you ever been subject to disciplinary action at work? => = "No"
 gem-learn-reuse :: Why do you want to work here? => = "I want to build trading tools with a small team, as I did on the data pipeline at Northwind." mark=review
+greenhouse-start-date :: When can you start? => = "June 1, 2027" mark=review
+greenhouse-start-date :: What is your earliest start date? (MM/DD/YYYY) => = "06/01/2027" mark=review
+greenhouse-start-date :: When are you looking to start at Wrenfield? => = "06/2027" mark=review
+greenhouse-start-date :: How soon can you join Wrenfield? (Month YYYY) => = "June 2027" mark=review
+greenhouse-start-date :: What is your availability to start? (month/year) => = "06/2027" mark=review
+greenhouse-start-date :: Start date => = "2027-06-01" mark=review
+greenhouse-start-date :: Earliest start date => = "2027-06-01" mark=review
+greenhouse-start-date :: Do you have any deadlines or timeline consideratio => = "Earliest start: June 1, 2027" mark=needs
+greenhouse-start-date :: When could you start? => = "3+ months" mark=review
+greenhouse-start-date :: How soon can you start working with us? => = "" mark=needs
+greenhouse-start-date :: Are you available to start in June 2027? => = "Yes" mark=review
+greenhouse-start-date :: Can you start before May 1, 2027? => = "No" mark=review
+greenhouse-start-date :: Can you start by this summer? => = "" mark=needs
+greenhouse-start-date :: Which cohort would you like to join? => = "" mark=needs
+greenhouse-start-date :: !LOG => model stub-model
+greenhouse-start-date-empty :: When can you start? => = "" mark=needs
+greenhouse-start-date-empty :: Earliest start date => = "" mark=needs
+greenhouse-start-date-empty :: When could you start? => = "" mark=needs
+greenhouse-start-date-empty :: Are you available to start in June 2027? => = "" mark=needs
+greenhouse-start-date-empty :: !LOG => from your earliest start date
+greenhouse-start-date-empty :: !LOG => model stub-model
+greenhouse-start-date-past :: When can you start? => = "" mark=needs
+greenhouse-start-date-past :: Earliest start date => = "" mark=needs
+greenhouse-start-date-past :: When could you start? => = "" mark=needs
+greenhouse-start-date-past :: Are you available to start in June 2027? => = "" mark=needs
+greenhouse-start-date-past :: !LOG => from your earliest start date
+greenhouse-start-date-past :: !LOG => model stub-model
+workday-start-date :: When can you start? => = "3+ months" mark=review
+workday-start-date :: Are you available to start in June 2027? => = "Yes" mark=review
+workday-start-date :: Can you start before May 1, 2027? => = "No" mark=review
+workday-start-date :: What is your earliest start date? (MM/DD/YYYY) => = "06/01/2027" mark=review
+workday-start-date :: !LOG => questions sent, model
+ashby-why-us :: Why Us? => 2 sentences
+ashby-why-us :: Why Us? => mark=review
+ashby-why-us :: Why You? => 2 sentences
+ashby-why-us :: Why You? => mark=review
+ashby-why-us :: Why do you want to work here? => mark=review
+ashby-why-us :: Why Wrenfield? => 1 sentences, 90 chars
+ashby-why-us :: Website => "https://test.dev"
+ashby-why-us :: Pronouns => mark=needs
+ashby-why-us :: Favorite color => ""
+ashby-why-us :: !LOG => unhandled field: Why Us?
+ashby-why-us :: !LOG => unhandled field: Why You?
+ashby-why-us :: !LOG => unhandled field: Why Wrenfield?
+lever-veteran-legal :: field0 If you believe you belong to any of the cat => "checked:I am not a protected veteran"
+lever-veteran-legal :: field1 If you believe you belong to any of the cat => "checked:I am not a protected veteran"
+lever-veteran-legal :: field2 Please indicate whether you have a disabili => "checked:No, I do not have a disability
+lever-veteran-legal :: Veteran status => "checked:v1"
+lever-veteran-legal :: !LOG => compensation: left for you
+workday-info :: formField-gradDate => "05/21/2027"
+workday-late-reveal :: formField-q5a => "05/21/2027"
+workday-current-toggle :: formField-endDate => "08/2026"
+workday-info :: !LOG => didn't register
+workday-current-toggle :: !LOG => didn't register
+workday-parsed-panels :: !LOG => didn't register
+workday-renamed-sections :: !LOG => didn't register
+workday-date-stuck :: formField-gradDate => mark=needs
+workday-date-stuck :: !LOG => ok   [date] Expected graduation date

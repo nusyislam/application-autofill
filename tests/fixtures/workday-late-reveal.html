@@ -83,7 +83,7 @@ window.__runFill = () => new Promise((res) => onMsg({ type: "FILL" }, {}, res));
     <button aria-haspopup="listbox" aria-expanded="false" data-opts="Select One|Yes|No">Select One</button></div>
 </div>
 <template id="q5a"><div class="ff" data-automation-id="formField-q5a"><label>5a. Expected degree completion date<abbr>*</abbr></label>
-  <input data-automation-id="dateSectionMonth-input"> <input data-automation-id="dateSectionDay-input"> <input data-automation-id="dateSectionYear-input"></div></template>
+  <div aria-hidden="true" class="aaf-hidden-date" id="hiddenDateValueId-d1">current value is MM/DD/YYYY</div><div role="group" data-automation-id="dateInputWrapper"><div tabindex="-1"><div class="aaf-sec"><div aria-hidden="true" data-automation-id="dateSectionMonth-display">MM</div><input role="spinbutton" aria-label="Month" aria-valuetext="MM" aria-required="true" data-automation-id="dateSectionMonth-input" class="aaf-spin" value=""></div><div class="aaf-slash">/</div><div class="aaf-sec"><div aria-hidden="true" data-automation-id="dateSectionDay-display">DD</div><input role="spinbutton" aria-label="Day" aria-valuetext="DD" aria-required="true" data-automation-id="dateSectionDay-input" class="aaf-spin" value=""></div><div class="aaf-slash">/</div><div class="aaf-sec"><div aria-hidden="true" data-automation-id="dateSectionYear-display">YYYY</div><input role="spinbutton" aria-label="Year" aria-valuetext="YYYY" aria-required="true" data-automation-id="dateSectionYear-input" class="aaf-spin" value=""></div></div><div aria-label="Calendar" data-automation-id="dateIcon" role="button" tabindex="0"></div></div></div></template>
 <template id="q6a"><div class="ff" data-automation-id="formField-q6a"><label>6a. Which Linux distributions have you administered?<abbr>*</abbr></label>
   <button aria-haspopup="listbox" aria-expanded="false" data-opts="Select One|Red Hat|Ubuntu|Other">Select One</button></div></template>
 <pre id="out"></pre>
@@ -129,6 +129,66 @@ document.addEventListener("keydown", (e) => {
   for (const b of document.querySelectorAll("button[aria-expanded=true]")) { document.getElementById(b.getAttribute("aria-controls"))?.remove(); b.setAttribute("aria-expanded", "false"); }
 });
 </script>
+<script>
+// ---- Workday date widget stand-in (test only), the structure of a real capture (tests/fixtures/workday-date-raw.html):
+// role=spinbutton sections with a "-display" div, aria-valuetext / aria-valuenow, a hidden "current value is MM/2026".
+// The widget keeps its own state per section: digits come from keydown (an input event's value is ignored and put
+// back), a full section moves focus to the next one, and Backspace or a delete-backward input on an EMPTY section
+// clears the section before it. That last behaviour is ASSUMED (Workday's code wasn't seen): it makes the old fill
+// end with "MM/2026" ("Invalid Date: /2026" after Save) while every field logged ok.
+(() => {
+  const MAX = { Month: 2, Day: 2, Year: 4 }, PH = { Month: "MM", Day: "DD", Year: "YYYY" };
+  const st = new WeakMap();
+  const kind = (el) => (/^dateSection(Month|Day|Year)-input$/.exec(el && el.getAttribute && el.getAttribute("data-automation-id") || "") || [])[1];
+  const S = (el) => { if (!st.has(el)) st.set(el, { v: el.value || "", buf: "", last: el.value || "" }); return st.get(el); };
+  const secs = (el) => [...(el.closest('[data-automation-id="dateInputWrapper"]')?.querySelectorAll("input[data-automation-id^=dateSection]") || [])];
+  const put = (el) => { const s = S(el); el.value = s.v; s.last = s.v; };
+  const sync = (w) => {
+    const parts = [];
+    for (const i of w.querySelectorAll("input[data-automation-id^=dateSection]")) {
+      const s = S(i), n = kind(i);
+      if (i.value !== s.last) { s.v = i.value; s.last = i.value; } // a value set by the page itself (a prefill)
+      const d = w.querySelector('[data-automation-id="dateSection' + n + '-display"]');
+      if (d) d.textContent = s.v || PH[n];
+      i.setAttribute("aria-valuetext", s.v || PH[n]);
+      if (s.v) i.setAttribute("aria-valuenow", String(Number(s.v))); else i.removeAttribute("aria-valuenow");
+      parts.push(s.v || PH[n]);
+    }
+    const h = w.parentElement && w.parentElement.querySelector(".aaf-hidden-date");
+    if (h) h.textContent = "current value is " + parts.join("/");
+  };
+  const syncOf = (el) => { const w = el.closest('[data-automation-id="dateInputWrapper"]'); if (w) sync(w); };
+  const back = (el) => {
+    const s = S(el);
+    if (s.v) { s.v = ""; s.buf = ""; put(el); }
+    else { const all = secs(el), prev = all[all.indexOf(el) - 1]; if (prev) { const p = S(prev); p.v = ""; p.buf = ""; put(prev); prev.focus(); } put(el); }
+    syncOf(el);
+  };
+  document.addEventListener("focusin", (e) => { if (kind(e.target)) S(e.target).buf = ""; }, true);
+  document.addEventListener("keydown", (e) => {
+    const n = kind(e.target);
+    if (!n) return;
+    const el = e.target, s = S(el);
+    if (/^\d$/.test(e.key)) {
+      e.preventDefault();
+      if (el.hasAttribute("data-stuck")) return; // a section that never takes a digit (workday-date-stuck)
+      s.buf = (s.buf.length >= MAX[n] ? "" : s.buf) + e.key;
+      s.v = s.buf;
+      put(el);
+      if (s.buf.length === MAX[n]) { s.buf = ""; const all = secs(el), next = all[all.indexOf(el) + 1]; if (next) next.focus(); }
+      syncOf(el);
+    } else if (e.key === "Backspace") { e.preventDefault(); back(el); }
+  }, true);
+  document.addEventListener("input", (e) => {
+    if (!kind(e.target)) return;
+    if (e.inputType === "deleteContentBackward") back(e.target);
+    else { put(e.target); syncOf(e.target); }
+  }, true);
+  const all = () => document.querySelectorAll('[data-automation-id="dateInputWrapper"]').forEach(sync);
+  all();
+  setInterval(all, 100);
+})();
+</script>
 <!--SCRIPTS-->
 <script>
 setTimeout(async () => {
@@ -136,7 +196,7 @@ setTimeout(async () => {
   try { stats = await window.__runFill(); } catch (e) { window.__errors.push("run: " + e.stack); }
   const fields = [...document.querySelectorAll("[data-automation-id^=formField]")].map((c) => {
     const b = c.querySelector("button"); const t = c.querySelector("textarea");
-    const dates = [...c.querySelectorAll("[data-automation-id^=dateSection]")].map((i) => i.value).join("/");
+    const dates = [...c.querySelectorAll("input[data-automation-id^=dateSection]")].map((i) => i.value).join("/");
     return c.getAttribute("data-automation-id") + " = " + JSON.stringify(b ? b.textContent : t ? t.value : dates) + " mark=" + (c.dataset.wdaf || "-");
   });
   document.getElementById("out").textContent = "@@BEGIN\n" + [

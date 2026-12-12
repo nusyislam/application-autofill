@@ -69,6 +69,7 @@
     "import-empty": full(),
     "import-replace": full(),
     "import-cancel": full(),
+    "start-date": full(),
     "prefill-setup": {},
     "prefill-nokey": {},
     "prefill-existing": { profile: structuredClone(FILLED), resumeFile: RESUME, onboarding: { finished: true, how: "done" } },

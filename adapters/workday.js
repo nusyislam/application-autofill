@@ -87,10 +87,31 @@
       case "radio":
         return choiceOptions(f.c, "radio").find((o) => o.el.checked)?.text || "";
       case "date":
-        return [...f.c.querySelectorAll('input[data-automation-id^="dateSection"]')].map((i) => i.value).filter(Boolean).join("/");
+        return ["Month", "Day", "Year"].map((n) => segValue(f, n)).filter(Boolean).join("/");
       default:
         return "";
     }
+  }
+
+  // What Workday holds in one date section (Month / Day / Year), "" when empty, null when the field has none. Not the
+  // input's value alone: the new widget (role=spinbutton, a "dateSectionMonth-display" div showing "MM", aria-valuenow,
+  // a hidden "current value is MM/2026") is checked first, so a section that shows "MM" is empty whatever we typed.
+  function segValue(f, n) {
+    const el = f.c.querySelector(`input[data-automation-id="dateSection${n}-input"]`);
+    if (!el) return null;
+    const now = el.getAttribute("aria-valuenow");
+    if (now != null && /^\d+$/.test(now.trim())) return now.trim();
+    const disp = f.c.querySelector(`[data-automation-id="dateSection${n}-display"]`);
+    if (disp) { const t = disp.textContent.trim(); return /^\d+$/.test(t) ? t : ""; }
+    const vt = el.getAttribute("aria-valuetext");
+    if (vt != null) return /^\d+$/.test(vt.trim()) ? vt.trim() : "";
+    return /\d/.test(el.value) ? el.value.trim() : "";
+  }
+  // The date as Workday shows it ("MM/2026"): its hidden value text when there is one, else the sections.
+  function shownDate(f) {
+    const h = f.c.querySelector('[id^="hiddenDateValueId"]');
+    if (h && /current value is/i.test(h.textContent)) return h.textContent.replace(/^.*current value is\s*/i, "").trim();
+    return ["Month", "Day", "Year"].map((n) => [n, segValue(f, n)]).filter(([, v]) => v !== null).map(([n, v]) => v || { Month: "MM", Day: "DD", Year: "YYYY" }[n]).join("/");
   }
 
   // A date section (Month / Day / Year boxes) already holding the profile date `d` ({ month, day, year },
@@ -102,7 +123,8 @@
     for (const [n, raw] of [["Month", d.month], ["Day", d.day], ["Year", d.year]]) {
       const el = f.c.querySelector(`input[data-automation-id="dateSection${n}-input"]`);
       if (!el || raw == null || raw === "") continue;
-      if (!/\d/.test(el.value) || Number(el.value) !== Number(raw)) return false;
+      const sv = segValue(f, n);
+      if (!sv || Number(sv) !== Number(raw)) return false;
       compared++;
     }
     return compared ? true : null;
@@ -126,7 +148,7 @@
       case "checkbox":
         return f.ctrl.checked;
       case "date":
-        return [...f.c.querySelectorAll('input[data-automation-id^="dateSection"]')].every((i) => i.value && /\d/.test(i.value));
+        return ["Month", "Day", "Year"].every((n) => segValue(f, n) !== "");
       default:
         return false;
     }
@@ -731,18 +753,46 @@
     return ok;
   }
 
+  // Date sections (the new spinbutton widget: "ok [date] From <- 10/2026" but Workday said "Invalid
+  // Date: /2026" after Save, the month gone on every job). Each section is typed key by key like the year, but never
+  // "cleared" while empty: the delete-backward event typeInto sent into the empty Year box before typing (assumed, the
+  // widget's code wasn't seen) is Backspace on an empty section, which clears the section before it (Month). No blur
+  // between sections (the widget moves on by itself); one at the end. Then what Workday shows is read back (segValue):
+  // a section that didn't take is typed once more alone; still not = false (FAIL, yellow), logged with what it shows.
   async function setDate(f, d) {
-    let did = false;
-    for (const [n, raw] of [["Month", d.month], ["Day", d.day], ["Year", d.year]]) {
-      const el = f.c.querySelector(`input[data-automation-id="dateSection${n}-input"]`);
-      if (!el || raw == null || raw === "") continue;
-      const v = n === "Year" ? String(raw) : String(raw).padStart(2, "0");
-      click(el);
-      await typeInto(el, v);
-      did = true;
+    const parts = [["Month", d.month], ["Day", d.day], ["Year", d.year]]
+      .map(([n, raw]) => ({ n, el: f.c.querySelector(`input[data-automation-id="dateSection${n}-input"]`), v: raw == null || raw === "" ? "" : n === "Year" ? String(raw) : String(raw).padStart(2, "0") }))
+      .filter((x) => x.el && x.v);
+    if (!parts.length) return false;
+    const holds = (x) => { const sv = segValue(f, x.n); return !!sv && Number(sv) === Number(x.v); };
+    const commit = (el) => {
+      el.dispatchEvent(new Event("change", { bubbles: true }));
+      el.blur();
+      el.dispatchEvent(new FocusEvent("blur"));
+      el.dispatchEvent(new FocusEvent("focusout", { bubbles: true }));
+    };
+    const typePart = async (x) => {
+      click(x.el);
+      await typeInto(x.el, x.v, { blur: false, clear: "filled" });
       await sleep(80);
+    };
+    const want = parts.map((x) => x.v).join("/");
+    let last = null;
+    for (const x of parts) if (!holds(x)) { await typePart(x); last = x.el; }
+    if (last) commit(last);
+    await sleep(150);
+    let miss = parts.filter((x) => !holds(x));
+    if (!miss.length) return true;
+    const names = (xs) => xs.map((x) => x.n.toLowerCase()).join(", ");
+    dbg(`date: ${f.label}: typed ${want} but Workday shows "${shownDate(f)}" (${names(miss)} didn't register); typing ${names(miss)} once more`);
+    for (const x of miss) { await typePart(x); commit(x.el); await sleep(150); }
+    miss = parts.filter((x) => !holds(x));
+    if (!miss.length) {
+      dbg(`date: ${f.label}: registered on the second try ("${shownDate(f)}")`);
+      return true;
     }
-    return did;
+    dbg(`date: ${f.label}: still shows "${shownDate(f)}" (${names(miss)} didn't register); left for you (yellow)`);
+    return false;
   }
 
   // The adapter's setField: no logging here (shared AAF.setField logs every call).

@@ -776,6 +776,145 @@
     return fmt.replace(/yyyy/i, String(d.year)).replace(/yy/i, String(d.year).slice(2)).replace(/mm/i, two(d.month)).replace(/dd/i, two(d.day));
   }
 
+  // ---- Earliest start date (Options "Earliest start date", `answers.earliestStart`, YYYY-MM-DD) for start date /
+  // availability questions. Empty = they're yours, as before. A date in the past is never used.
+  const dayNo = (d) => Date.UTC(d.year, d.month - 1, d.day || 1) / 864e5;
+  const lastDay = (y, m) => new Date(Date.UTC(y, m, 0)).getUTCDate();
+  function storedStart(p) {
+    const m = String(p.answers?.earliestStart || "").trim().match(/^(\d{4})-(\d{2})-(\d{2})$/);
+    return m ? { year: +m[1], month: +m[2], day: +m[3], raw: m[0] } : null;
+  }
+  const longDate = (d) => `${MONTH_NAMES[d.month - 1]} ${d.day}, ${d.year}`;
+  // A text box: the format its placeholder / label asks for ("(MM/DD/YYYY)", "(YYYY-MM-DD)", "(MM/YYYY)", "month/year",
+  // "(Month YYYY)"), else "June 1, 2027".
+  function startText(f, d) {
+    const hint = `${f.ctrl?.getAttribute?.("placeholder") || ""} ${f.label || ""}`;
+    const two = (n) => String(n).padStart(2, "0");
+    if (/\b(mm|dd|yyyy|yy)([\/.\- ])(mm|dd)\2(yyyy|yy|mm|dd)\b|\byyyy[\/.\- ]mm[\/.\- ]dd\b/i.test(hint)) return dateInFormat(f, d);
+    if (/\bmm ?[\/.\-] ?yyyy\b/i.test(hint)) return `${two(d.month)}/${d.year}`;
+    if (/\byyyy ?[\/.\-] ?mm\b/i.test(hint)) return `${d.year}-${two(d.month)}`;
+    if (/\bmonth,? (yyyy|year)\b/i.test(hint) && !/\bmonth ?\/ ?year\b/i.test(hint)) return `${MONTH_NAMES[d.month - 1]} ${d.year}`;
+    if (/\bmonth ?\/ ?year\b/i.test(hint)) return `${two(d.month)}/${d.year}`;
+    return longDate(d);
+  }
+  // A relative option ("Immediately", "Within 2 weeks", "1 month", "1-3 months", "3+ months") as a span of days from
+  // today, or null when it names no time.
+  const UNIT = { day: 1, days: 1, week: 7, weeks: 7, month: 30, months: 30, year: 365, years: 365 };
+  function startSpan(opt) {
+    const n = norm(opt);
+    if (/^(immediately|asap|as soon as possible|right away|now|available now|available immediately)\b/.test(n)) return [0, 7];
+    let m;
+    const num = (x) => (x === "one" || x === "a" ? 1 : x === "two" ? 2 : x === "three" ? 3 : x === "four" ? 4 : x === "six" ? 6 : +x);
+    const N = "(\\d+|one|two|three|four|six|a)";
+    const U = "(days?|weeks?|months?|years?)";
+    if ((m = n.match(new RegExp(`\\b${N} (?:to|-|–) ${N} ${U}\\b`)))) return [num(m[1]) * UNIT[m[3]], num(m[2]) * UNIT[m[3]]];
+    if ((m = n.match(new RegExp(`\\b(?:more than|over|after|longer than) ${N} ${U}\\b`)))) return [num(m[1]) * UNIT[m[2]] + 1, Infinity];
+    if ((m = n.match(new RegExp(`\\b${N} ?\\+ ?${U}|\\b${N} ${U} (?:or more|and (?:up|over|above)|plus)\\b`)))) return [num(m[1] || m[3]) * UNIT[m[2] || m[4]], Infinity];
+    if ((m = n.match(new RegExp(`\\b(?:within|in less than|less than|under|up to|in under) ${N} ${U}\\b`)))) return [0, num(m[1]) * UNIT[m[2]]];
+    if ((m = n.match(new RegExp(`^(?:in )?${N} ${U}( notice)?$`)))) { const c = num(m[1]) * UNIT[m[2]], h = UNIT[m[2]] / 2; return [Math.max(0, c - h), c + h]; }
+    return null;
+  }
+  // The option whose span holds the days until your date: the narrowest; two equally narrow = none clearly does.
+  function startChoice(opts, days, why) {
+    const hits = (opts || []).map((o) => ({ o, s: startSpan(o) })).filter((x) => x.s && days >= x.s[0] && days <= x.s[1]);
+    if (!hits.length) { why.push(`no option holds ${days} days (options: ${JSON.stringify(opts)})`); return null; }
+    hits.sort((a, b) => (a.s[1] - a.s[0]) - (b.s[1] - b.s[0]));
+    if (hits.length > 1 && hits[1].s[1] - hits[1].s[0] === hits[0].s[1] - hits[0].s[0]) { why.push(`"${hits[0].o}" and "${hits[1].o}" both hold ${days} days`); return null; }
+    return hits[0].o;
+  }
+  // A date in a yes / no question ("in June 2027", "before 06/01/2027", "by May 15, 2027"): { from, to } (day numbers)
+  // and the word before it, or null when the date is vague ("this summer", "soon", a month without a year).
+  function askedDate(label) {
+    const t = String(label || "");
+    const MON = "(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sep(?:t(?:ember)?)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)";
+    const mon = (x) => MONTH_NAMES.findIndex((n) => n.toLowerCase().slice(0, 3) === x.toLowerCase().slice(0, 3)) + 1;
+    const pre = "\\b(before|by|on|in|after|starting|from|beginning|around)?\\s*";
+    let m;
+    if ((m = t.match(new RegExp(pre + "(\\d{1,2})/(\\d{1,2})/(\\d{4})", "i")))) { const d = { year: +m[4], month: +m[2], day: +m[3] }; return { word: (m[1] || "").toLowerCase(), from: dayNo(d), to: dayNo(d), text: m[0].trim() }; }
+    if ((m = t.match(new RegExp(pre + MON + "\\.? (\\d{1,2})(?:st|nd|rd|th)?,? (\\d{4})", "i")))) { const d = { year: +m[4], month: mon(m[2]), day: +m[3] }; return { word: (m[1] || "").toLowerCase(), from: dayNo(d), to: dayNo(d), text: m[0].trim() }; }
+    if ((m = t.match(new RegExp(pre + MON + "\\.?,? (\\d{4})", "i")))) { const y = +m[3], mo = mon(m[2]); return { word: (m[1] || "").toLowerCase(), from: dayNo({ year: y, month: mo, day: 1 }), to: dayNo({ year: y, month: mo, day: lastDay(y, mo) }), text: m[0].trim() }; }
+    return null;
+  }
+  const START_COHORT = /\b(cohorts?|intake|term|session|semester)\b/;
+  const START_DEADLINE = /\b(deadlines?|timelines?|time sensitive|other (offers?|interviews?|processes))\b/;
+  // The answer for a start date / availability question, or NEEDS (logged why).
+  function startAnswer(f, p, L) {
+    // Logged once per question and message (the retry pass and the final check ask the rules again).
+    const say = (m) => {
+      const k = `start|${f.label}|${m}`;
+      if (!namedLogged.has(k)) {
+        namedLogged.add(k);
+        dbg(m);
+      }
+    };
+    const d = storedStart(p);
+    const lab = f.label.slice(0, 80);
+    if (!d) {
+      if (String(p.answers?.earliestStart || "").trim()) say(`start date: your earliest start date ("${p.answers.earliestStart}") isn't a YYYY-MM-DD date; left for you: ${lab}`);
+      else say(`start date / availability: left for you, never sent to Claude: ${lab}`);
+      return NEEDS;
+    }
+    // A cohort / term / session to pick, or a bare "Availability" (it may mean your schedule): not a start date.
+    if (START_COHORT.test(L) || /^(what is your )?availability$/.test(L)) {
+      say(`start date / availability: left for you, never sent to Claude (${START_COHORT.test(L) ? "a cohort / term to choose" : "availability may mean your schedule"}, not a start date): ${lab}`);
+      return NEEDS;
+    }
+    const t = today();
+    const days = Math.round(dayNo(d) - dayNo(t));
+    if (days < 0) {
+      say(`your earliest start date (${d.raw}) has passed; update it in Options: ${lab}`);
+      return NEEDS;
+    }
+    // Asked together with deadlines / timelines ("Do you have any deadlines ...? What is the earliest you would want to
+    // start ...?"): the date as a start, yellow, since you may want to add a deadline. Before the yes / no check: it
+    // starts with "Do you".
+    if ((f.type === "text" || f.type === "textarea") && START_DEADLINE.test(L)) {
+      const v = `Earliest start: ${longDate(d)}`;
+      say(`start date: ${v} from your earliest start date (${d.raw}); yellow: the question also asks about deadlines / timelines`);
+      return { value: v, review: true, confirm: true };
+    }
+    const choice = ["radio", "dropdown", "checkgroup"].includes(f.type);
+    const yn = /^(are|can|could|will|would|is|do|does)\b/.test(L) && (choice || f.type === "text" || f.type === "checkbox");
+    if (yn) {
+      const q = askedDate(f.label);
+      if (!q) {
+        say(`start date: the question's date is vague or missing; left for you (your earliest start date ${d.raw}): ${lab}`);
+        return NEEDS;
+      }
+      const mine = dayNo(d);
+      const yes = q.word === "before" ? mine < q.from : q.word === "after" || q.word === "from" || q.word === "starting" || q.word === "beginning" ? true : mine <= q.to;
+      say(`start date: ${yes ? "Yes" : "No"} from your earliest start date (${d.raw}); the question asks "${q.text}"`);
+      return { ...meant(f, yes, "start date", `the applicant's earliest possible start date is ${longDate(d)}`), review: true };
+    }
+    if (choice) {
+      const why = [];
+      return {
+        value: {
+          choose: (opts) => {
+            const o = startChoice(opts, days, why);
+            say(o ? `start date: "${o}" from your earliest start date (${d.raw}, ${days} days from today)` : `start date: left for you: ${why.join("; ")} (your earliest start date ${d.raw})`);
+            return o;
+          },
+          text: longDate(d),
+          what: "start date",
+        },
+        review: true,
+      };
+    }
+    if (f.type === "date") {
+      const v = `${String(d.month).padStart(2, "0")}/${String(d.day).padStart(2, "0")}/${d.year}`;
+      say(`start date: ${v} from your earliest start date (${d.raw})`);
+      return { value: v, review: true };
+    }
+    if (f.type === "text" || f.type === "textarea") {
+      const v = startText(f, d);
+      say(`start date: ${v} from your earliest start date (${d.raw})`);
+      return { value: v, review: true };
+    }
+    say(`start date / availability: left for you (a ${f.type} field), never sent to Claude: ${lab}`);
+    return NEEDS;
+  }
+
   // ---- Phone numbers in the format a label asks for ("Number (Format: 123-456-7890)", "(123) 456-7890"):
   // 10 US digits rewritten that way; anything else as saved.
   const PHONE_FORMAT = /\(?\b123\)?[-. ]?456[-. ]7890\b/;
@@ -1259,7 +1398,49 @@
     f.ruleName = "";
     return undefined;
   }
+  // The question of a label that carries its legal / description text (Lever: the protected-veteran definitions sat in
+  // the label, "entitled to compensation" among them): the first sentence when the label is long, else the label.
+  function questionHead(label) {
+    const s = String(label || "").replace(/[*✱]/g, " ").replace(/\s+/g, " ").trim();
+    if (s.length <= 160) return s;
+    const m = /^(.{15,300}?[.?!])\s+(?=["'“A-Z(])/.exec(s);
+    return m ? m[1] : s.slice(0, 160);
+  }
+  // EEO / self-ID kinds, by the question. Veterans first ("disabled veteran" is a veteran category); not service
+  // questions ("a veteran or active member of the Armed Forces": military history), not accommodation requests.
+  const MIL_WORDS = /\b(armed forces|military|national guard|reserves?|army|navy|air force|marines?|coast guard|space force)\b/;
+  function eeoKindOf(t) {
+    if (/\bprotected veterans?\b|\bveteran status\b/.test(t) || (/\bveterans?\b/.test(t) && !MIL_WORDS.test(t))) return "Veteran status";
+    if (/\bdisabilit(y|ies)\b|\bdisabled\b/.test(t) && !/\baccommodat/.test(t)) return "Disability status";
+    if (/\bhispanic\b|\blatin[oax]\b/.test(t)) return "Hispanic or Latino";
+    if (/\brace\b(?! conditions?)|\bethnicit/.test(t)) return "Race";
+    if (/\bgender\b|\bsex\b/.test(t) && !/\btransgender\b|\bsexual\b/.test(t)) return "Gender";
+    return "";
+  }
   function profileValueRules(f, p, ctx = {}) {
+    // EEO / self-ID choice questions go to their rules first, by the QUESTION, before compensation, legal and the
+    // other never-Claude rules (Lever: "If you believe you belong to any of the categories of protected veterans
+    // listed below, please indicate by making the appropriate selection." carried the legal definitions, "entitled to
+    // compensation" among them, and was "compensation: left for you"). The label's question first; the description
+    // only when the label is a short title that names none. The rules then see the question alone.
+    if (!f.eeoHead && ["radio", "dropdown", "checkgroup"].includes(f.type)) {
+      const head = questionHead(f.label);
+      let kind = eeoKindOf(norm(head)), from = "the question";
+      if (!kind && head.length <= 60 && f.desc) { kind = eeoKindOf(norm(f.desc)); from = "the description"; }
+      if (kind) {
+        const label = from === "the question" ? head : `${head} (${kind})`;
+        if (label !== f.label && !namedLogged.has("eeohead|" + f.label)) {
+          namedLogged.add("eeohead|" + f.label);
+          dbg(`EEO (${kind.toLowerCase()}): read from ${from}, before the other rules (the rest of the text is description): ${head.slice(0, 80)}`);
+        }
+        const g = { ...f, label, nl: norm(label), eeoHead: true };
+        const r = profileValueRules(g, p, ctx);
+        f.ruleName = g.ruleName;
+        if (g.yesAlt) f.yesAlt = g.yesAlt;
+        return r;
+      }
+    }
+
     // Which named rule answered (`f.ruleName`), and the rules to skip (`f.skipRules`): when a rule's answer has no
     // matching option, main.js skips it and asks the rules again, so the next rule can try (BlackRidge).
     f.ruleName = "";
@@ -1442,17 +1623,24 @@
     // Start date / availability ("desired start date", "when can you start", "earliest start date", notice period): always
     // yellow, never a learned answer or Claude (dates go stale; only the user knows). AVAILABILITY_Q is in
     // shared/learning.js (and background.js, for the learned-answer purge).
+    // With Options "Earliest start date" set, they're answered from it (`startAnswer`, blue; a question that also asks
+    // about deadlines yellow; a passed date or a vague question left for you).
     if (AAF.AVAILABILITY_Q?.test(L) && !restrictionAsk) {
-      if (!namedLogged.has("avail|" + f.label)) {
-        namedLogged.add("avail|" + f.label);
-        dbg(`start date / availability: left for you, never sent to Claude: ${f.label.slice(0, 80)}`);
+      // Empty in Options: as before (logged once per question).
+      if (!String(p.answers?.earliestStart || "").trim()) {
+        if (!namedLogged.has("avail|" + f.label)) {
+          namedLogged.add("avail|" + f.label);
+          dbg(`start date / availability: left for you, never sent to Claude: ${f.label.slice(0, 80)}`);
+        }
+        return NEEDS;
       }
-      return NEEDS;
+      return startAnswer(f, p, L);
     }
     // Compensation ("salary expectations", "desired / expected salary / pay / compensation", "hourly rate", "salary
     // range"): always yours, like the start date: yellow, never a learned answer, Claude or a draft. Not single
     // checkboxes or notices ("I have read the pay transparency notice": the notice rule's).
-    if (globalThis.AAF_LEARN_RULES?.COMPENSATION_Q.test(L) && f.type !== "checkbox" && !(/\b(notice|transparency|policy|disclosure)\b/.test(L) && /\b(acknowledge|have read|i understand|i agree|i confirm|have reviewed)\b/.test(L))) {
+    // Never a veteran / disability question (its legal text says "entitled to compensation").
+    if (globalThis.AAF_LEARN_RULES?.COMPENSATION_Q.test(L) && f.type !== "checkbox" && !/^(Veteran|Disability) status$/.test(eeoKindOf(norm(questionHead(f.label)))) && !(/\b(notice|transparency|policy|disclosure)\b/.test(L) && /\b(acknowledge|have read|i understand|i agree|i confirm|have reviewed)\b/.test(L))) {
       if (!namedLogged.has("comp|" + f.label)) {
         namedLogged.add("comp|" + f.label);
         dbg(`compensation: left for you, never sent to Claude: ${f.label.slice(0, 80)}`);

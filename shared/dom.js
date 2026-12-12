@@ -83,15 +83,19 @@
   // blur: false keeps focus (multiselect search boxes, which close/clear on blur).
   // `respectCancel` (masked date inputs): a key whose beforeinput the page cancels is left to the page's own
   // handler (an input mask writes the digit itself); setting it as well doubled every digit ("01/01/20005").
-  async function typeInto(el, value, { blur = true, respectCancel = false } = {}) {
+  // `clear`: true (default) empties the box first; "filled" only when it holds something (a Workday date section: the
+  // delete-backward event on an empty section can clear the section before it).
+  async function typeInto(el, value, { blur = true, respectCancel = false, clear = true } = {}) {
     const proto = el.tagName === "TEXTAREA" ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
     const setVal = (v) => Object.getOwnPropertyDescriptor(proto, "value").set.call(el, v);
     el.scrollIntoView({ block: "center" });
     el.dispatchEvent(new FocusEvent("focusin", { bubbles: true }));
     el.focus();
     el.dispatchEvent(new FocusEvent("focus"));
-    setVal("");
-    el.dispatchEvent(new InputEvent("input", { bubbles: true, inputType: "deleteContentBackward" }));
+    if (clear === true || (clear === "filled" && el.value !== "")) {
+      setVal("");
+      el.dispatchEvent(new InputEvent("input", { bubbles: true, inputType: "deleteContentBackward" }));
+    }
     for (const ch of String(value ?? "")) {
       const code = ch.toUpperCase().charCodeAt(0);
       kbd(el, "keydown", ch, code);
