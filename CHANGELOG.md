@@ -4,6 +4,8 @@ Company names in this file are fictional stand-ins for the job postings that tau
 
 ## Unreleased
 
+## 1.2.0 (2026-12-11)
+
 ### New
 
 - Earliest start date (Options, Fixed answers, next to Notice period): when set, start date and availability questions are answered from it, outlined blue. Text boxes get the date in the format the question asks for ("06/01/2027", "06/2027", "June 2027"; "June 1, 2027" when it doesn't say), date boxes the date itself, and lists like "Immediately / Within 2 weeks / 1-3 months / 3+ months" the option that holds the time until your date. Yes / No questions naming a date ("Are you available to start in June 2027?", "Can you start before May 1, 2027?") are answered by comparing the dates. Questions that also ask about deadlines or timelines get "Earliest start: June 1, 2027", outlined yellow so you can add the rest. Left for you, and logged: an empty setting (as before), a date that has passed ("update it in Options"), a vague date in the question ("this summer"), a list where no option clearly holds your date, and cohort / term choices. Never sent to Claude, never learned.

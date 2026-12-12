@@ -17,17 +17,17 @@ fake-data pages in `src/` by `tools/screenshots.ps1`. The package is `dist/appli
 
 **Long description**:
 
-> Application Autofill fills job application forms from a profile you keep in the extension's Options page: contact details, work experience, education, links, your resume, and your fixed answers to the questions most applications ask (work authorization, sponsorship, relocation, clearance, how you heard about the job, and more). Start dates, pay and other questions that are yours alone are always left for you.
+> Application Autofill fills job application forms from a profile you keep in the extension's Options page: contact details, work experience, education, links, your resume, and your fixed answers to the questions most applications ask (work authorization, sponsorship, relocation, clearance, how you heard about the job, and more). Pay and other questions that are yours alone are always left for you; start-date questions are answered only from the earliest start date you set, if you set one.
 >
 > Getting started: the first time you open Options, a short guide walks you through your profile one step at a time. Upload your resume (and, if you like, LinkedIn's "Save to PDF"): the text is read right in your browser, and the extension suggests your contact details, links and skills from it. With your own API key, Claude also suggests your work history, education and languages. Every suggestion is outlined until you accept it, anything not found in your own text is left out, and nothing you already entered is changed. Work authorization, pay, start dates and self-identification are never filled this way.
 >
-> It supports the most common applicant tracking systems: Workday, Greenhouse, Ashby, Lever, Gem, iCIMS, Rippling and Workable, including forms embedded on a company's own careers site.
+> It works on the most common applicant tracking systems, including forms embedded on a company's own careers site.
 >
 > How it decides
 >
 > 1. Your profile and a set of rules answer first. A rule either answers from your Options or leaves the field for you and says why.
 >
-> 2. Answers you give yourself to a skipped question are saved, wait for your review in Options, and are reused later. Questions that name a company are reused only for that company.
+> 2. Answers you give yourself to a skipped question (or when you submit) are saved, wait for your review in Options, and are reused later. Questions that name a company are reused only for that company.
 >
 > 3. Optional: with your own Anthropic API key, questions no rule answers are sent to Claude, and open-ended questions ("Why this company?") get a short first-person draft from your own materials, outlined for you to edit.
 >
@@ -37,7 +37,7 @@ fake-data pages in `src/` by `tools/screenshots.ps1`. The package is `dist/appli
 >
 > Privacy: your profile, key, resume and learned answers stay in your browser's local storage. The only data that leaves your device goes to the Anthropic API, with your key, when you turn Claude on. No analytics, no tracking, no server of ours.
 >
-> Not affiliated with any of the portals above or with Anthropic. Always review before you submit.
+> Not affiliated with any job portal or with Anthropic. Always review before you submit.
 
 **Website / support URL**: https://github.com/nusyislam/application-autofill (issues: https://github.com/nusyislam/application-autofill/issues)
 
@@ -66,7 +66,7 @@ fake-data pages in `src/` by `tools/screenshots.ps1`. The package is `dist/appli
 | `activeTab` | Filling from the toolbar popup or the keyboard shortcut (Alt+Shift+F) on a form embedded in a company's own careers site: the form is an iframe from a supported portal, but the top page is the company's site, which the extension has no host permission for. activeTab lets it inject only the small "Done" summary and the progress panel into that top frame, on the user's gesture. |
 | `scripting` | Two uses: injecting the extension's own content scripts into a supported portal tab that was already open when the extension was installed or updated (so the user does not have to reload), and injecting the "Done" summary / progress panel function into the top frame of an embedded form (see activeTab). Only files packaged in the extension are injected; never remote code. |
 | `notifications` | An optional desktop notification ("Done on <site>. N need you.") when the fill finishes while the user is on another tab or window. Off in Options with one checkbox. |
-| Host permissions, job portals (`*.myworkdayjobs.com`, `*.myworkday.com`, `*.myworkdaysite.com`, `boards.greenhouse.io`, `job-boards.greenhouse.io` and their `.eu.` variants, `jobs.ashbyhq.com`, `jobs.lever.co`, `jobs.eu.lever.co`, `jobs.gem.com`, `*.icims.com`, `ats.rippling.com`, `apply.workable.com`, `workatastartup.com`, `www.ycombinator.com/companies/*`) | The sites the extension fills forms on; the content scripts run there and read the form and the job posting. Wildcard subdomains are needed because each employer has its own Workday (`<tenant>.wd5.myworkdayjobs.com`) and iCIMS (`careers-<tenant>.icims.com`) host. No other sites. |
+| Host permissions, job portals (`*.myworkdayjobs.com`, `*.myworkday.com`, `*.myworkdaysite.com`, `boards.greenhouse.io`, `job-boards.greenhouse.io` and their `.eu.` variants, `jobs.ashbyhq.com`, `jobs.lever.co`, `jobs.eu.lever.co`, `jobs.gem.com`, `*.icims.com`, `ats.rippling.com`, `apply.workable.com`, `workatastartup.com`, `www.ycombinator.com/companies/*`) | The sites the extension fills forms on; the content scripts run there and read the form and the job posting. Wildcard subdomains are needed because each employer has its own Workday (`<tenant>.wd5.myworkdayjobs.com`) and iCIMS (`careers-<tenant>.icims.com`) host. No other sites. `apply.workable.com` (new in 1.2.0): Workable's hosted application forms. The content scripts run only on that host, read the form and the job header already on the page, and make no network requests of their own there (no job-board API is called). |
 | Host permission `api.anthropic.com` | The one network endpoint the extension calls: Anthropic's Messages API, from the background service worker, with the user's own key, when the user has turned Claude on. |
 | Remote code | **No.** All code is packaged. The extension uses no `eval`, loads no remote scripts, and treats Claude's replies as data (JSON answers), never as code. |
 

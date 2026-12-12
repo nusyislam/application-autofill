@@ -7,7 +7,7 @@ A Chrome extension (Manifest V3) that fills job applications from a profile you 
 *Screenshot of a test fixture with fake data.*
 
 - **Blue**: answered by a rule or by Claude; double-check it. Plain profile fields (name, email, phone) are filled without an outline.
-- **Yellow**: needs you (no rule or setting answers it, or it's yours by design: pay, start date, EEO you left blank, attestations).
+- **Yellow**: needs you (no rule or setting answers it, or it's yours by design: pay, a start date when you haven't set an earliest start date, EEO you left blank, attestations).
 - **Red**: a question about using AI on this application, or a possible AI-detection trap; answer it (or leave it) yourself.
 
 ## Supported portals
@@ -23,7 +23,7 @@ There is no build step: after pulling changes, click the reload icon on the exte
 
 ## Setup
 1. **Bring your own Anthropic API key.** Paste it in Options (Claude section). The extension calls the Anthropic API directly with your key; nothing goes through any other server. Without a key, rules still fill everything they can and the rest stays yellow.
-2. **Fill your profile in Options**: contact details, work experience, education (with the degree wordings and school aliases portals use), work authorization and the other fixed answers, how you heard about jobs, office locations you can commute to, optional EEO answers, and the materials drafts are written from (resume text, LinkedIn text, notes, projects to highlight). Upload your resume file for upload fields.
+2. **Fill your profile in Options**: contact details, work experience, education (with the degree wordings and school aliases portals use), work authorization and the other fixed answers (including an optional earliest start date for start-date and availability questions), how you heard about jobs, office locations you can commute to, optional EEO answers, and the materials drafts are written from (resume text, LinkedIn text, notes, projects to highlight). Upload your resume file for upload fields.
 3. Export a backup from Options once in a while. The data lives in the browser profile of this unpacked extension; moving the extension folder changes its ID and its storage.
 
 ## Use
@@ -31,9 +31,9 @@ On an application page, click the floating **Autofill page** button, the toolbar
 
 ## How it decides
 1. **Profile and rules first.** Contact fields, education, work history, and a long list of fixed-answer rules (work authorization, sponsorship, age, relocation and office attendance from the job's location, clearance, how you heard, graduation dates, ...) answer from your Options. A rule that matches either answers or leaves the field yellow and says why in the console; it never hands the question on silently.
-2. **Learned answers.** When you answer a yellow question yourself, it's saved (pending your review in Options) and reused for the same question later.
+2. **Learned answers.** When you answer a yellow question yourself, it's saved (pending your review in Options) and reused for the same question later. On Greenhouse, Lever, Ashby, Gem, iCIMS, Rippling and Workable the answers you gave are also saved when you submit; a draft you rewrote is kept for that company only.
 3. **Classifier, then answers (Claude Haiku).** Questions no rule answered are first sorted into categories; most categories go back to their rules or stay yours, and only "other" questions are sent for an answer. An answer is used only above a confidence threshold (0.75 by default, adjustable).
-4. **Drafts (Claude Sonnet).** Open-ended questions ("Why this company?", "Tell us about a project") get a short first-person draft written from your own materials and the job description, outlined blue for you to edit. Turn drafts off in the popup.
+4. **Drafts (Claude Sonnet).** Open-ended questions ("Why this company?", "Tell us about a project") get a short first-person draft written from your own materials and the job description, outlined blue for you to edit. Short one-line boxes ("Why us?", "Why you?") get one or two sentences, within the box's character limit. Turn drafts off in the popup.
 
 Models are set in Options.
 
