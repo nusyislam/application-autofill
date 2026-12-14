@@ -17,7 +17,7 @@ fake-data pages in `src/` by `tools/screenshots.ps1`. The package is `dist/appli
 
 **Long description**:
 
-> Application Autofill fills job application forms from a profile you keep in the extension's Options page: contact details, work experience, education, links, your resume, and your fixed answers to the questions most applications ask (work authorization, sponsorship, relocation, clearance, how you heard about the job, and more). Pay and other questions that are yours alone are always left for you; start-date questions are answered only from the earliest start date you set, if you set one.
+> Application Autofill fills job application forms from a profile you keep in the extension's Options page: contact details, work experience, education, links, your resume, and your fixed answers to the questions most applications ask (work authorization, sponsorship, relocation, willingness to travel for work, clearance, how you heard about the job, and more). Pay and other questions that are yours alone are always left for you; start-date questions are answered only from the earliest start date you set, if you set one.
 >
 > Getting started: the first time you open Options, a short guide walks you through your profile one step at a time. Upload your resume (and, if you like, LinkedIn's "Save to PDF"): the text is read right in your browser, and the extension suggests your contact details, links and skills from it. With your own API key, Claude also suggests your work history, education and languages. Every suggestion is outlined until you accept it, anything not found in your own text is left out, and nothing you already entered is changed. Work authorization, pay, start dates and self-identification are never filled this way.
 >

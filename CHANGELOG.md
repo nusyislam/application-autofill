@@ -4,6 +4,8 @@ Company names in this file are fictional stand-ins for the job postings that tau
 
 ## Unreleased
 
+## 1.2.1 (2026-12-14)
+
 ### Fixed
 
 - Learning saved nothing new on 1.2.0, on Workday or Ashby. Each answer was refused by a filter, and the refusals were logged only where you couldn't see them:

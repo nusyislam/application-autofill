@@ -23,7 +23,7 @@ There is no build step: after pulling changes, click the reload icon on the exte
 
 ## Setup
 1. **Bring your own Anthropic API key.** Paste it in Options (Claude section). The extension calls the Anthropic API directly with your key; nothing goes through any other server. Without a key, rules still fill everything they can and the rest stays yellow.
-2. **Fill your profile in Options**: contact details, work experience, education (with the degree wordings and school aliases portals use), work authorization and the other fixed answers (including an optional earliest start date for start-date and availability questions), how you heard about jobs, office locations you can commute to, optional EEO answers, and the materials drafts are written from (resume text, LinkedIn text, notes, projects to highlight). Upload your resume file for upload fields.
+2. **Fill your profile in Options**: contact details, work experience, education (with the degree wordings and school aliases portals use), work authorization and the other fixed answers (including how willing you are to travel for work, and an optional earliest start date for start-date and availability questions), how you heard about jobs, office locations you can commute to, optional EEO answers, and the materials drafts are written from (resume text, LinkedIn text, notes, projects to highlight). Upload your resume file for upload fields.
 3. Export a backup from Options once in a while. The data lives in the browser profile of this unpacked extension; moving the extension folder changes its ID and its storage.
 
 ## Use
