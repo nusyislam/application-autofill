@@ -237,7 +237,7 @@
   for (const type of ["input", "change", "click"]) {
     document.addEventListener(type, (e) => {
       if (AAF.filling) return; // our own label clicks fire trusted events during the fill
-      if (e.isTrusted && e.target instanceof Element && !AAF.isOwnUI?.(e.target)) userEdited.add(e.target);
+      if (AAF.trustedEvent(e) && e.target instanceof Element && !AAF.isOwnUI?.(e.target)) userEdited.add(e.target);
     }, true);
   }
   // Not when the field still shows what this extension wrote in this tab (`AAF.ours`): our own label clicks fire trusted
@@ -698,16 +698,32 @@
           AAF.handled(f);
           continue;
         }
-        // A rule decided this one is the user's (office attendance for a job outside the metro list).
+        // A rule decided this one is the user's (office attendance for a job outside the metro list, relationships, ...).
+        // That keeps Claude out, not your own answer: an approved learned answer for it (for this company when it's
+        // scoped) fills it, blue. The ones that are yours every time (EEO, pay, start dates, AI usage, e-signatures, legal
+        // agreements, location / attendance ...) are never learned and never in `learned` (AAF.usableLearned).
         if (t === NEEDS) {
-          if (!A.isFilled(f)) { mark(f, "needs"); stats.needs++; }
+          if (!A.isFilled(f)) {
+            const hit = AAF.findLearnedFor(f, learned);
+            if (hit && (await setField(f, AAF.learnedFill(f, hit)))) {
+              const scope = AAF.learnedScope(hit);
+              dbg(`learned answer used after a rule left it for you: "${String(hit.a).slice(0, 60)}" (${scope ? `for ${scope}` : "general"}), blue so you double-check: ${f.label.slice(0, 80)}`);
+              mark(f, "review");
+              stats.review++;
+              continue;
+            }
+            if (hit) dbg(`learned answer "${String(hit.a).slice(0, 60)}" matched no option; left for you: ${f.label.slice(0, 80)}`);
+            mark(f, "needs");
+            stats.needs++;
+          }
           continue;
         }
         if (t === ATTEST) {
           // Exact learned answer only (no fuzzy match, no rules, no Claude). Otherwise yellow, even
           // if the field already holds a value: that value may be wrong and the user must confirm it.
           const hit = learned.find((x) => norm(x.q) === f.nl);
-          if (hit && (await setField(f, hit.a))) {
+          if (hit && (await setField(f, AAF.learnedFill(f, hit)))) {
+            dbg(`attestation: your exact learned answer "${String(hit.a).slice(0, 60)}" (${AAF.learnedScope(hit) ? `for ${AAF.learnedScope(hit)}` : "general"}), blue so you double-check: ${f.label.slice(0, 80)}`);
             mark(f, "review");
             stats.review++;
           } else {
@@ -802,7 +818,7 @@
         const isQuestion = f.required || f.label.length > 25 || ["radio", "dropdown", "textarea", "checkgroup"].includes(f.type) || !!globalThis.AAF_LEARN_RULES?.eduFixedLabel(f.label) || questionLike(f);
         if (!isQuestion || !f.label) continue;
         const hit = AAF.findLearnedFor(f, learned);
-        if (hit && (await setField(f, hit.a))) {
+        if (hit && (await setField(f, AAF.learnedFill(f, hit)))) {
           // A relationship answer reused here (maybe learned at another company): blue, double-check it.
           const rel = AAF.isRelationshipQ(f.label);
           if (rel) dbg(`relationships: your learned answer "${hit.a}" (${AAF.learnedScope(hit) ? `for ${AAF.learnedScope(hit)}` : "general"}), blue so you double-check: ${f.label.slice(0, 80)}`);
@@ -1362,7 +1378,7 @@
           continue;
         }
         const empty = !A.isFilled(f);
-        dbg(`unhandled field: ${(f.label || "(no label)").slice(0, 80)} (${f.type}, ${empty ? "empty" : "holds a value"})${empty && f.required ? "; left for you (yellow)" : ""}`);
+        dbg(`unhandled field: ${(f.label || "(no label)").slice(0, 80)} (${f.type}, ${empty ? "empty" : "holds a value"})${empty && f.required ? "; left for you (yellow)" : ""}${f.label ? "" : `; no question label found, its markup: ${AAF.fieldHtml(f)}`}`);
         if (empty && f.required) {
           mark(f, "needs");
           stats.needs++;

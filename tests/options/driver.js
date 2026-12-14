@@ -722,6 +722,49 @@
       await until(() => store().profile?.answers?.earliestStart === "");
       check("cleared and saved: empty again (start-date questions are yours)", store().profile.answers.earliestStart === "");
     },
+    // Willing to travel for work (Fixed answers): As required (stored "Maximum", as before) / With some limits / Within
+    // the country only / No / blank; saved, exported, imported like the other fixed answers; a blank stays blank.
+    async travel() {
+      const el = $('[data-k="answers.travel"]');
+      const label = el.closest("label");
+      check("Willing to travel for work is a select in Fixed answers", !!el && el.tagName === "SELECT" && !!el.closest("#secFixed") && label.firstChild.textContent.trim() === "Willing to travel for work", label.firstChild.textContent);
+      check("its choices: blank, As required, With some limits, Within the country only, No", JSON.stringify([...el.options].map((o) => o.text)) === JSON.stringify(["", "As required", "With some limits", "Within the country only", "No"]), JSON.stringify([...el.options].map((o) => o.text)));
+      check("an older saved Maximum shows as As required", el.value === "Maximum" && el.selectedOptions[0].text === "As required", el.value);
+      el.value = "With some limits";
+      el.dispatchEvent(new Event("change", { bubbles: true }));
+      check("an edit counts as unsaved", unsavedShown());
+      click("#save");
+      await until(() => store().profile?.answers?.travel === "With some limits");
+      check("Save stores it", store().profile.answers.travel === "With some limits", store().profile.answers.travel);
+      let exported = null;
+      const orig = URL.createObjectURL;
+      URL.createObjectURL = (b) => { b.text().then((t) => (exported = t)); return orig.call(URL, b); };
+      click("#export");
+      await until(() => exported);
+      URL.createObjectURL = orig;
+      check("the backup export holds it", JSON.parse(exported || "{}").profile?.answers?.travel === "With some limits");
+      const BK = { profile: { firstName: "Test", answers: { travel: "Within the country only" } }, settings: {}, learned: [] };
+      await chooseBackup(BK);
+      click("#impGo");
+      await until(() => !$("#importDlg").open);
+      await settle();
+      check("import, only empty fields: yours is kept", store().profile.answers.travel === "With some limits" && el.value === "With some limits", store().profile.answers.travel);
+      await chooseBackup(BK);
+      $('input[name="impMode"][value="replace"]').click();
+      click("#impGo");
+      await until(() => !$("#importDlg").open);
+      await settle();
+      check("import, Replace: the backup's choice is stored and shown", store().profile.answers.travel === "Within the country only" && $('[data-k="answers.travel"]').value === "Within the country only", store().profile.answers.travel);
+      const sel = $('[data-k="answers.travel"]');
+      sel.value = "";
+      sel.dispatchEvent(new Event("change", { bubbles: true }));
+      click("#save");
+      await until(() => store().profile?.answers?.travel === "");
+      check("blank and saved: stored blank (travel questions are yours)", store().profile.answers.travel === "");
+      await load();
+      await settle();
+      check("still blank after the page loads it again (no default pushed back)", $('[data-k="answers.travel"]').value === "" && store().profile.answers.travel === "", $('[data-k="answers.travel"]').value);
+    },
     async "import-cancel"() {
       const before = JSON.stringify(store());
       await chooseBackup(BACKUP);

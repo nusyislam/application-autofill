@@ -45,6 +45,48 @@ function Build-Page($fixture, $tree, $adapter, $dest) {
     "<script src=""$(FileUrl (Join-Path $tree $js))""></script>"
   }
   $html = [IO.File]::ReadAllText($fixture).Replace("<!--SCRIPTS-->", ($tags -join "`n"))
+  # <!--BACKGROUND-->: this tree's real background.js, run in a function scope with its own chrome stub (the page's
+  # storage, its message listeners collected, everything else a no-op), so a fixture's LEARN_SAVE goes through the real
+  # save path (classifier, merge into `learned`, pending). Only Claude's HTTP call is the fixture's (window.__bgFetch).
+  # learnrules.js / donetoast.js are already loaded as content scripts. window.__bgSend(msg) delivers a message;
+  # window.__bgLogs holds the worker's console lines.
+  if ($html.Contains("<!--BACKGROUND-->")) {
+    $bg = [IO.File]::ReadAllText((Join-Path $tree "background.js"))
+    $pre = @'
+<script>
+(function () {
+  const bgLog = (...a) => (window.__bgLogs ||= []).push(a.map((x) => (typeof x === "string" ? x : JSON.stringify(x))).join(" "));
+  const console = { log: bgLog, warn: bgLog, error: bgLog, info: bgLog };
+  const listeners = [];
+  const any = () => new Proxy(function () {}, { get: (t, k) => (k === "then" ? undefined : any()), apply: () => Promise.resolve(undefined) });
+  const loose = (o) => new Proxy(o, { get: (t, k) => (k in t ? t[k] : any()) });
+  const chrome = loose({ storage: window.chrome.storage, runtime: loose({ onMessage: { addListener: (fn) => listeners.push(fn) }, getManifest: () => ({ version: "test" }), getURL: (x) => x }) });
+  // A fixture without its own __bgFetch keeps its CLASSIFY_LEARN stub: the learning classifier's HTTP call is answered
+  // from it (questions in, { categories: { question: category } } or { error } out), anything else fails.
+  const viaStub = async (url, opts) => {
+    const body = JSON.parse(opts.body);
+    const m = String(body.messages[0].content).match(/<page_data name="questions">\n([\s\S]*?)\n<\/page_data>/);
+    const qs = m ? JSON.parse(m[1]) : null;
+    const r = qs && (await window.chrome.runtime.sendMessage({ type: "CLASSIFY_LEARN", questions: qs.map((q) => q.question) }));
+    if (!r || r.error || !r.categories) throw new Error((r && r.error) || "no classifier stub in this fixture");
+    const text = JSON.stringify(qs.map((q) => ({ id: q.id, category: r.categories[q.question] || "general" })));
+    return { ok: true, status: 200, json: async () => ({ model: "stub-haiku", stop_reason: "end_turn", content: [{ type: "text", text }] }) };
+  };
+  const fetch = (...a) => (window.__bgFetch || viaStub)(...a);
+  const importScripts = () => {};
+  // LEARN_SAVE always goes to this background, whatever the fixture's own sendMessage stub does with it.
+  const pageSend = window.chrome.runtime.sendMessage;
+  window.chrome.runtime.sendMessage = (msg, ...rest) => (msg && msg.type === "LEARN_SAVE" ? window.__bgSend(msg) : pageSend(msg, ...rest));
+  window.__bgSend = (msg) => new Promise((res) => {
+    let done = false;
+    const reply = (r) => { if (!done) { done = true; res(r); } };
+    let waiting = false;
+    for (const fn of listeners) if (fn(msg, { tab: { id: 1 }, frameId: 0 }, reply) === true) waiting = true;
+    if (!waiting) setTimeout(() => reply(undefined), 0);
+  });
+'@
+    $html = $html.Replace("<!--BACKGROUND-->", $pre + "`n" + $bg + "`n})();`n</script>")
+  }
   [IO.File]::WriteAllText($dest, $html)
   return $true
 }

@@ -1,0 +1,157 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Software Engineer at Fennick</title>
+<script>
+window.__logs = [];
+window.__errors = [];
+const origLog = console.log;
+console.log = (...a) => {
+  if (a[0] === "[autofill]") window.__logs.push(a.slice(1).map((x) => (typeof x === "string" ? x : x && x.nodeType ? "<" + x.tagName + ">" : JSON.stringify(x))).join(" "));
+  origLog(...a);
+};
+window.addEventListener("error", (e) => window.__errors.push("error: " + e.message + " @ " + (e.filename || "").split("/").pop() + ":" + e.lineno));
+window.addEventListener("unhandledrejection", (e) => window.__errors.push("rejection: " + (e.reason && e.reason.stack || e.reason)));
+window.AAF_TEST_URL = "https://jobs.ashbyhq.com/fennick/00000000-0000-4000-8000-000000000001/application";
+const STORE = {
+  profile: {
+    firstName: "Test", lastName: "Applicant", email: "test@example.com", phone: "6465550100",
+    experiences: [{ company: "Northwind", title: "Engineering Intern", startMonth: "06", startYear: "2026", endMonth: "08", endYear: "2026" }],
+    education: [{ school: "Lakeview University", degreeOptions: "Bachelor of Engineering", field: "Computer Engineering", endYear: "2027" }],
+    expectedGraduation: "05/2027",
+    country: "United States of America", city: "Springfield", state: "New York", zip: "10001",
+    answers: { workAuth: "Yes", sponsorship: "No", over18: "Yes", citizen: "Yes", usPerson: "Yes", relocate: "Yes" },
+    eeo: {}, applicationLocation: { search: "New York", matches: "New York, NY" }, api: { key: "test-key", model: "stub" },
+  },
+  settings: { useAI: true, learn: true, drafts: true, threshold: 0.75 },
+  learned: [],
+};
+let onMsg = null;
+// The learning classifier (Claude's HTTP call is the only stub on the background side): both are ordinary questions.
+window.__classifyCalls = [];
+window.__bgFetch = async (url, opts) => {
+  const body = JSON.parse(opts.body);
+  const m = String(body.messages[0].content).match(/<page_data name="questions">\n([\s\S]*?)\n<\/page_data>/);
+  const qs = m ? JSON.parse(m[1]) : [];
+  window.__classifyCalls.push(qs.map((q) => q.question.slice(0, 50)));
+  const text = JSON.stringify(qs.map((q) => ({ id: q.id, category: "general" })));
+  return { ok: true, status: 200, json: async () => ({ model: "stub-haiku", stop_reason: "end_turn", content: [{ type: "text", text }] }) };
+};
+window.chrome = {
+  storage: {
+    local: {
+      get: async (keys) => {
+        const ks = typeof keys === "string" ? [keys] : Array.isArray(keys) ? keys : Object.keys(keys || {});
+        const out = {};
+        for (const k of ks) if (STORE[k] !== undefined) out[k] = JSON.parse(JSON.stringify(STORE[k]));
+        return out;
+      },
+      set: async (o) => Object.assign(STORE, JSON.parse(JSON.stringify(o))),
+    },
+    onChanged: { addListener: () => {} },
+  },
+  runtime: {
+    id: "test-extension",
+    onMessage: { addListener: (fn) => (onMsg = fn) },
+    sendMessage: async (msg) => {
+      // Claude sees both questions by their full text: the rating gets "2 - About average" at 0.6 (under the 0.75
+      // threshold, not used), the reasons nothing.
+      if (msg.type === "ASK_AI") {
+        window.__ai = (window.__ai || []).concat(msg.questions.map((q) => q.question.slice(0, 70) + " " + JSON.stringify(q.options || [])));
+        return { model: "stub-model", answers: msg.questions.map((q) => (/rate/.test(q.question) ? { id: q.id, answer: "2 - About average", confidence: 0.6 } : { id: q.id, answer: null, confidence: 0 })) };
+      }
+      if (msg.type === "CLASSIFY_ASK") { window.__classes = (window.__classes || []).concat(msg.questions.map((q) => q.question.slice(0, 50))); return { model: "stub-haiku", categories: msg.questions.map((q) => ({ id: q.id, category: "other" })) }; }
+      if (msg.type === "DRAFT") return { model: "stub-draft", included: {}, answers: msg.questions.map((q) => ({ id: q.id, answer: null, reason: "stub" })) };
+      if (msg.type === "LEARN_SAVE" || msg.type === "CLASSIFY_LEARN") return window.__bgSend(msg);
+      if (msg.type === "MAP_MEANING") return { model: "stub-haiku", choice: null };
+      return {};
+    },
+  },
+};
+window.__runFill = () => new Promise((res) => onMsg({ type: "FILL" }, {}, res));
+</script>
+</head>
+<body>
+<!-- Ashby checkbox group and rating radio group, copied from a real application's markup (fictional Fennick, fake ids):
+     "Why are you interested in working at Fennick? Select all that apply." (a required checkbox group: the question is a
+     <label for=<field path>> pointing at nothing, inside the fieldset, the options styled spans with the input inside
+     and a <label for> beside) and "Based on your current impression, how would you rate Fennick's position in AI
+     compared to other tech companies?" (the same idiom with radios). The live run: the rating was "unhandled field:
+     (no label) (radio, empty)", your pick there logged "learn: skipped (label too short to be a question): " with an
+     empty label, and your ticks in the checkbox group were never learned at all. Fill 1 (Claude has no confident
+     answer), you tick two reasons and pick a rating, approve them in Options, fill 2 on a second Fennick application
+     (reused, blue), fill 3 on a Thornfield application with the same questions (not reused: Claude asked again). -->
+<h1>Software Engineer</h1>
+<div class="ashby-application-form-container">
+<div class="ashby-application-form-section-container">
+  <div class="ashby-application-form-field-entry" data-field-path="_systemfield_name"><label class="ashby-application-form-question-title" for="_systemfield_name">Name</label><input class="ashby-application-form-input-text" id="_systemfield_name" name="_systemfield_name" type="text"></div>
+  <div data-field-path="11111111-aaaa-4bbb-8ccc-000000000001" data-field-entry-id="22222222-dddd-4eee-8fff-000000000000_11111111-aaaa-4bbb-8ccc-000000000001" title="" style="border-radius: 6px;"><fieldset class="_container_1258i_28 _fieldEntry_1jxsh_28 ashby-application-form-input-checkbox-group"><label class="_heading_f7cvd_52 _required_f7cvd_91 _label_1jxsh_42 ashby-application-form-question-title" for="11111111-aaaa-4bbb-8ccc-000000000001">Why are you interested in working at Fennick? Select all that apply.</label><div class="_option_1258i_34 ashby-application-form-input-checkbox-group-option"><span class="ashby-application-form-input-checkbox-group-option-checkbox _container_1danv_28" data-disabled="false"><svg height="1em" viewBox="0 0 512 512" fill="none"><path d="M173.9 439.4L7.5 273C-2.5 263-2.5 246.8 7.5 236.8L43.7 200.6C53.7 190.6 69.9 190.6 79.9 200.6L192 312.7L432.1 72.6C442.1 62.6 458.3 62.6 468.3 72.6L504.5 108.8C514.5 118.8 514.5 135 504.5 145L210.1 439.4C200.1 449.4 183.9 449.4 173.9 439.4Z"></path></svg><input type="checkbox" id="22222222-dddd-4eee-8fff-000000000000_11111111-aaaa-4bbb-8ccc-000000000001-labeled-checkbox-0" name="Fennick's Mission"></span><label for="22222222-dddd-4eee-8fff-000000000000_11111111-aaaa-4bbb-8ccc-000000000001-labeled-checkbox-0" class="_label_1258i_42 ashby-application-form-input-checkbox-group-option-label">Fennick's Mission</label></div><div class="_option_1258i_34 ashby-application-form-input-checkbox-group-option"><span class="ashby-application-form-input-checkbox-group-option-checkbox _container_1danv_28" data-disabled="false"><svg height="1em" viewBox="0 0 512 512" fill="none"><path d="M173.9 439.4L7.5 273C-2.5 263-2.5 246.8 7.5 236.8L43.7 200.6C53.7 190.6 69.9 190.6 79.9 200.6L192 312.7L432.1 72.6C442.1 62.6 458.3 62.6 468.3 72.6L504.5 108.8C514.5 118.8 514.5 135 504.5 145L210.1 439.4C200.1 449.4 183.9 449.4 173.9 439.4Z"></path></svg><input type="checkbox" id="22222222-dddd-4eee-8fff-000000000000_11111111-aaaa-4bbb-8ccc-000000000001-labeled-checkbox-1" name="Passion for Fintech Industry"></span><label for="22222222-dddd-4eee-8fff-000000000000_11111111-aaaa-4bbb-8ccc-000000000001-labeled-checkbox-1" class="_label_1258i_42 ashby-application-form-input-checkbox-group-option-label">Passion for Fintech Industry</label></div><div class="_option_1258i_34 ashby-application-form-input-checkbox-group-option"><span class="ashby-application-form-input-checkbox-group-option-checkbox _container_1danv_28" data-disabled="false"><svg height="1em" viewBox="0 0 512 512" fill="none"><path d="M173.9 439.4L7.5 273C-2.5 263-2.5 246.8 7.5 236.8L43.7 200.6C53.7 190.6 69.9 190.6 79.9 200.6L192 312.7L432.1 72.6C442.1 62.6 458.3 62.6 468.3 72.6L504.5 108.8C514.5 118.8 514.5 135 504.5 145L210.1 439.4C200.1 449.4 183.9 449.4 173.9 439.4Z"></path></svg><input type="checkbox" id="22222222-dddd-4eee-8fff-000000000000_11111111-aaaa-4bbb-8ccc-000000000001-labeled-checkbox-2" name="Fennick's Products &amp; Technical Innovation"></span><label for="22222222-dddd-4eee-8fff-000000000000_11111111-aaaa-4bbb-8ccc-000000000001-labeled-checkbox-2" class="_label_1258i_42 ashby-application-form-input-checkbox-group-option-label">Fennick's Products &amp; Technical Innovation</label></div><div class="_option_1258i_34 ashby-application-form-input-checkbox-group-option"><span class="ashby-application-form-input-checkbox-group-option-checkbox _container_1danv_28" data-disabled="false"><svg height="1em" viewBox="0 0 512 512" fill="none"><path d="M173.9 439.4L7.5 273C-2.5 263-2.5 246.8 7.5 236.8L43.7 200.6C53.7 190.6 69.9 190.6 79.9 200.6L192 312.7L432.1 72.6C442.1 62.6 458.3 62.6 468.3 72.6L504.5 108.8C514.5 118.8 514.5 135 504.5 145L210.1 439.4C200.1 449.4 183.9 449.4 173.9 439.4Z"></path></svg><input type="checkbox" id="22222222-dddd-4eee-8fff-000000000000_11111111-aaaa-4bbb-8ccc-000000000001-labeled-checkbox-3" name="Ability to Use and Build AI Products"></span><label for="22222222-dddd-4eee-8fff-000000000000_11111111-aaaa-4bbb-8ccc-000000000001-labeled-checkbox-3" class="_label_1258i_42 ashby-application-form-input-checkbox-group-option-label">Ability to Use and Build AI Products</label></div><div class="_option_1258i_34 ashby-application-form-input-checkbox-group-option"><span class="ashby-application-form-input-checkbox-group-option-checkbox _container_1danv_28" data-disabled="false"><svg height="1em" viewBox="0 0 512 512" fill="none"><path d="M173.9 439.4L7.5 273C-2.5 263-2.5 246.8 7.5 236.8L43.7 200.6C53.7 190.6 69.9 190.6 79.9 200.6L192 312.7L432.1 72.6C442.1 62.6 458.3 62.6 468.3 72.6L504.5 108.8C514.5 118.8 514.5 135 504.5 145L210.1 439.4C200.1 449.4 183.9 449.4 173.9 439.4Z"></path></svg><input type="checkbox" id="22222222-dddd-4eee-8fff-000000000000_11111111-aaaa-4bbb-8ccc-000000000001-labeled-checkbox-4" name="Company Culture"></span><label for="22222222-dddd-4eee-8fff-000000000000_11111111-aaaa-4bbb-8ccc-000000000001-labeled-checkbox-4" class="_label_1258i_42 ashby-application-form-input-checkbox-group-option-label">Company Culture</label></div></fieldset></div>
+  <div data-field-path="11111111-aaaa-4bbb-8ccc-000000000002" data-field-entry-id="22222222-dddd-4eee-8fff-000000000000_11111111-aaaa-4bbb-8ccc-000000000002"><fieldset class="_container_1258i_28 _fieldEntry_1jxsh_28 ashby-application-form-input-radio-group"><label class="_heading_f7cvd_52 _required_f7cvd_91 _label_1jxsh_42 ashby-application-form-question-title" for="11111111-aaaa-4bbb-8ccc-000000000002">Based on your current impression, how would you rate Fennick’s position in AI compared to other tech companies?</label><div class="_option_1258i_34 false ashby-application-form-input-radio-group-option"><span class="_container_132c8_28" data-disabled="false"><span class="_circle_132c8_77"></span><input type="radio" id="22222222-dddd-4eee-8fff-000000000000_11111111-aaaa-4bbb-8ccc-000000000002-labeled-radio-0" name="22222222-dddd-4eee-8fff-000000000000_11111111-aaaa-4bbb-8ccc-000000000002" class="ashby-application-form-input-radio-group-option-radio"></span><label for="22222222-dddd-4eee-8fff-000000000000_11111111-aaaa-4bbb-8ccc-000000000002-labeled-radio-0" class="_label_1258i_42  ashby-application-form-input-radio-group-option-label">1 - Slightly below average</label></div><div class="_option_1258i_34 false ashby-application-form-input-radio-group-option"><span class="_container_132c8_28" data-disabled="false"><span class="_circle_132c8_77"></span><input type="radio" id="22222222-dddd-4eee-8fff-000000000000_11111111-aaaa-4bbb-8ccc-000000000002-labeled-radio-1" name="22222222-dddd-4eee-8fff-000000000000_11111111-aaaa-4bbb-8ccc-000000000002" class="ashby-application-form-input-radio-group-option-radio"></span><label for="22222222-dddd-4eee-8fff-000000000000_11111111-aaaa-4bbb-8ccc-000000000002-labeled-radio-1" class="_label_1258i_42  ashby-application-form-input-radio-group-option-label">2 - About average</label></div><div class="_option_1258i_34 false ashby-application-form-input-radio-group-option"><span class="_container_132c8_28" data-disabled="false"><span class="_circle_132c8_77"></span><input type="radio" id="22222222-dddd-4eee-8fff-000000000000_11111111-aaaa-4bbb-8ccc-000000000002-labeled-radio-2" name="22222222-dddd-4eee-8fff-000000000000_11111111-aaaa-4bbb-8ccc-000000000002" class="ashby-application-form-input-radio-group-option-radio"></span><label for="22222222-dddd-4eee-8fff-000000000000_11111111-aaaa-4bbb-8ccc-000000000002-labeled-radio-2" class="_label_1258i_42  ashby-application-form-input-radio-group-option-label">3 - Above average</label></div><div class="_option_1258i_34 false ashby-application-form-input-radio-group-option"><span class="_container_132c8_28" data-disabled="false"><span class="_circle_132c8_77"></span><input type="radio" id="22222222-dddd-4eee-8fff-000000000000_11111111-aaaa-4bbb-8ccc-000000000002-labeled-radio-3" name="22222222-dddd-4eee-8fff-000000000000_11111111-aaaa-4bbb-8ccc-000000000002" class="ashby-application-form-input-radio-group-option-radio"></span><label for="22222222-dddd-4eee-8fff-000000000000_11111111-aaaa-4bbb-8ccc-000000000002-labeled-radio-3" class="_label_1258i_42  ashby-application-form-input-radio-group-option-label">4 - Among the leaders in the industry</label></div><div class="_option_1258i_34 false ashby-application-form-input-radio-group-option"><span class="_container_132c8_28" data-disabled="false"><span class="_circle_132c8_77"></span><input type="radio" id="22222222-dddd-4eee-8fff-000000000000_11111111-aaaa-4bbb-8ccc-000000000002-labeled-radio-4" name="22222222-dddd-4eee-8fff-000000000000_11111111-aaaa-4bbb-8ccc-000000000002" class="ashby-application-form-input-radio-group-option-radio"></span><label for="22222222-dddd-4eee-8fff-000000000000_11111111-aaaa-4bbb-8ccc-000000000002-labeled-radio-4" class="_label_1258i_42  ashby-application-form-input-radio-group-option-label">N/A - Not enough information on Fennick's AI work to say</label></div></fieldset></div>
+</div>
+</div>
+<button id="submit" type="submit">Submit Application</button>
+<pre id="out"></pre>
+<!--SCRIPTS-->
+<!--BACKGROUND-->
+<script>
+// Ashby's styled options: data-checked and a _checked_ class follow the input (React re-renders them from state).
+document.addEventListener("change", (e) => {
+  const fs = e.target.closest("fieldset");
+  if (!fs) return;
+  for (const i of fs.querySelectorAll("input")) {
+    const opt = i.closest("._option_1258i_34"), span = i.parentElement;
+    for (const el of [opt, span]) { if (i.checked) el.setAttribute("data-checked", ""); else el.removeAttribute("data-checked"); }
+    span.classList.toggle(i.type === "radio" ? "_checked_132c8_90" : "_checked_1danv_87", i.checked);
+  }
+}, true);
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const fields = (tag) => [...document.querySelectorAll("[data-field-path]")].filter((e) => e.querySelector("fieldset")).map((e) => {
+  const lab = e.querySelector("label.ashby-application-form-question-title").textContent.trim();
+  const v = [...e.querySelectorAll("input:checked")].map((i) => i.nextElementSibling ? i.nextElementSibling.textContent : i.closest("div").querySelector("label").textContent);
+  return tag + lab.slice(0, 60) + " = " + JSON.stringify(v) + " mark=" + (e.dataset.wdaf || e.querySelector("[data-wdaf]")?.dataset.wdaf || "-");
+});
+const learnedLines = (tag) => (STORE.learned || []).map((x) => tag + x.q.slice(0, 60) + " = " + JSON.stringify(x.a) + " type=" + x.type + " company=" + (x.company || "-") + (x.pending ? " pending" : " approved"));
+const pick = (text) => [...document.querySelectorAll("label")].find((l) => l.textContent === text).click();
+const reset = () => {
+  document.querySelectorAll("fieldset input").forEach((x) => { if (x.checked) { x.checked = false; x.dispatchEvent(new Event("change", { bubbles: true })); } });
+  document.querySelectorAll("[data-wdaf]").forEach((c) => delete c.dataset.wdaf);
+};
+const tag = (n, logs) => logs.map((l) => "LOG " + n + ": " + l);
+setTimeout(async () => {
+  const out = [];
+  let stats;
+  try { stats = await window.__runFill(); } catch (e) { window.__errors.push("run 1: " + e.stack); }
+  out.push("STATS fill 1 " + JSON.stringify(stats), ...tag("fill 1", window.__logs.splice(0)), ...fields("FIELD fill 1: "));
+  await sleep(500);
+  window.AAF_TEST_TRUSTED_EVENTS = true; // a test page's clicks count as yours
+  try {
+    pick("Fennick's Mission"); await sleep(400);
+    pick("Ability to Use and Build AI Products"); await sleep(400);
+    pick("3 - Above average"); await sleep(400);
+  } catch (e) { window.__errors.push("act: " + e.stack); }
+  await sleep(2000);
+  out.push(...tag("answers", window.__logs.splice(0)), ...learnedLines("FIELD learned: "), "FIELD learned count: " + (STORE.learned || []).length);
+  // You approve them in Options, then a second Fennick application.
+  for (const x of STORE.learned || []) delete x.pending;
+  window.AAF_TEST_TRUSTED_EVENTS = false;
+  reset();
+  try { stats = await window.__runFill(); } catch (e) { window.__errors.push("run 2: " + e.stack); }
+  out.push("STATS fill 2 " + JSON.stringify(stats), ...tag("fill 2", window.__logs.splice(0)), ...fields("FIELD fill 2: "));
+  // A Thornfield application with the same questions: Fennick's answers are not reused.
+  reset();
+  document.title = "Software Engineer at Thornfield";
+  window.AAF_TEST_URL = "https://jobs.ashbyhq.com/thornfield/00000000-0000-4000-8000-000000000002/application";
+  for (const l of document.querySelectorAll("label")) if (l.textContent.includes("Fennick")) l.textContent = l.textContent.replace(/Fennick/g, "Thornfield");
+  for (const i of document.querySelectorAll("input[name*=Fennick]")) i.name = i.name.replace(/Fennick/g, "Thornfield");
+  window.__ai = [];
+  try { stats = await window.__runFill(); } catch (e) { window.__errors.push("run 3: " + e.stack); }
+  out.push("STATS fill 3 " + JSON.stringify(stats), ...tag("fill 3", window.__logs.splice(0)), ...fields("FIELD fill 3: "));
+  document.getElementById("out").textContent = "@@BEGIN\n" + [
+    "AI fill 3 " + JSON.stringify(window.__ai || []), "CLASSIFY_LEARN " + JSON.stringify(window.__classifyCalls),
+    ...window.__errors.map((e) => "ERR " + e), ...out, ...(window.__bgLogs || []).map((l) => "BGLOG " + l),
+  ].join("\n") + "\n@@END";
+}, 500);
+</script>
+</body>
+</html>

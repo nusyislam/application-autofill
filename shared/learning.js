@@ -81,19 +81,30 @@
   const GENERIC_HOST = /^(www|jobs?|careers?|boards?|job-boards|apply|wd\d+|myworkdayjobs|myworkday|myworkdaysite|icims|lever|greenhouse|ashbyhq|gem|eu|io|com|co|net|org)$/;
   function pageCompanies() {
     const out = new Set();
+    // Headless fixtures run from file://; AAF_TEST_URL (main world only) stands in for the page's URL.
+    let loc = location;
+    if (globalThis.AAF_TEST_URL) try { loc = new URL(globalThis.AAF_TEST_URL); } catch {}
     const t = (document.title || "").match(/\bat ([A-Z][\w&.' -]{1,40}?)(?:\s*[-|–(:]|\s*$)/);
     if (t) out.add(t[1]);
-    for (const h of (location.hostname || "").split(".")) {
+    for (const h of (loc.hostname || "").split(".")) {
       const x = h.replace(/^careers?-|-careers?$/i, "");
       if (x.length >= 3 && !GENERIC_HOST.test(x)) out.add(x);
     }
-    const seg = (location.pathname || "").split("/").filter(Boolean)[0];
-    if (seg && /(lever\.co|ashbyhq\.com|gem\.com|greenhouse\.io)$/.test(location.hostname || "") && !/^(embed|jobs?|job_app|apply)$/.test(seg)) out.add(seg);
+    const segs = (loc.pathname || "").split("/").filter(Boolean);
+    const seg = segs[0];
+    if (seg && /(lever\.co|ashbyhq\.com|gem\.com|greenhouse\.io)$/.test(loc.hostname || "") && !/^(embed|jobs?|job_app|apply)$/.test(seg)) out.add(seg);
+    // Workday sites whose tenant is in the path, not the host (wd1.myworkdaysite.com/recruiting/<tenant>/..., www.myworkday.com/<tenant>/...):
+    // a relationships question there had no company to be kept for, and Haiku's verdict decided it.
+    if (/(^|\.)myworkday(site)?\.com$/.test(loc.hostname || "")) {
+      const t = segs[0] === "recruiting" ? segs[1] : segs[0];
+      if (t && !/^(wday|recruiting|en-us|[a-z]{2}-[a-z]{2})$/i.test(t)) out.add(t);
+    }
     return [...out].map(norm).filter((x) => x.length >= 3);
   }
   // The company a question names (one of this application's companies, as a whole phrase), or "".
   function companyIn(label) {
-    const l = ` ${norm(label)} `;
+    // A possessive is the name ("Fennick’s position in AI": norm drops the apostrophe, "fennicks", and missed it).
+    const l = ` ${norm(String(label || "").replace(/(\w)['’]s\b/g, "$1"))} `;
     return pageCompanies().find((c) => l.includes(` ${c} `)) || "";
   }
   // Relationship questions ("any personal or familial relationships with current Sherwood employees?", "Do you know
@@ -164,6 +175,9 @@
     // An older general relationships entry whose company name was taken out and not kept: nothing to scope it to.
     if (!x.company && /\[company\]/.test(x.q || "")) return false;
     const company = scopeOf(x);
+    // Scoped to a role title ("senior commercial official": a 1.2.1 entry from before the role-title fix): no company to
+    // match, and the same role named at another company's form must not take it.
+    if (company && RULES.roleTitle(company)) return false;
     if (!company && isApplied(x.q || "")) return false; // a previous application is always for one company
     if (company && !companyHere(company) && !` ${norm(document.body?.innerText || "")} `.includes(` ${norm(company)} `)) return false;
     return true;
@@ -184,46 +198,15 @@
     return findLearned(f.label, (list || []).filter((x) => ok(x) && sameQual(x)));
   }
 
-  // Classify questions for learn(), in one batch per page: questions answered within 1.5 s of each other go in
-  // one CLASSIFY_LEARN call (the background caches by question). Resolves to the category, "general", or ""
-  // when the classifier isn't available (Claude off, no key, an error): then the patterns alone decide, logged
-  // once per page.
-  const classifyWait = [];
-  let classifyTimer = null;
-  let classifierDown = "";
-  function classifyQueued(q) {
-    return new Promise((resolve) => {
-      classifyWait.push({ q, resolve });
-      clearTimeout(classifyTimer);
-      classifyTimer = setTimeout(flushClassify, 1500);
-    });
-  }
-  async function flushClassify() {
-    const batch = classifyWait.splice(0);
-    if (!batch.length) return;
-    let res;
-    try {
-      res = await chrome.runtime.sendMessage({ type: "CLASSIFY_LEARN", questions: batch.map((x) => x.q) });
-    } catch (e) {
-      res = { error: e.message };
-    }
-    if (!res?.categories) {
-      const why = res?.error || "no answer";
-      if (classifierDown !== why) AAF.dbg(/rejected the request/.test(why) ? `learning: the question classifier failed: ERROR ${why}; the patterns alone decide` : `learning: the question classifier is unavailable (${why}); the patterns alone decide`);
-      classifierDown = why;
-    }
-    for (const x of batch) x.resolve(res?.categories?.[String(x.q).trim()] || "");
-  }
-
   // The checks before an answer is saved (sensitive, the page, filters, rules, blocked categories), synchronous so the
   // submit sweep can run them while the page is leaving. Returns { q, company } to save, or { skip, why } (why = the log
   // reason; "" = nothing to say). `sweep`: called from learnSweep (free text is allowed there, for this company only).
   function learnCheck(f, value, { sweep = false } = {}) {
     const lab = f.label.slice(0, 80);
     if (isSecretInput(f.ctrl) || isSensitive(f)) return { skip: true, why: "sensitive" };
-    if (!onApplicationPage()) return { skip: true, why: !AAF.filling && jobSearchPage() ? "job search page" : "", page: true };
+    if (!onApplicationPage()) return { skip: true, why: jobSearchPage() ? "job search page" : "not an application page (a sign-in / password page, or the adapter says it isn't the application)", page: true };
     // A bare filter label ("Category", "Location", "Department", "Keyword"): never an application answer.
-    if (RULES.GENERIC_LABEL.test(f.nl.trim())) return { skip: true, why: AAF.filling ? "" : "search filter" };
+    if (RULES.GENERIC_LABEL.test(f.nl.trim())) return { skip: true, why: "search filter" };
     // Open-ended free text (a textarea, or an answer over 150 characters): a draft for each job. Learned only from the
     // submit sweep, and only for this application's company (your rewritten draft is reused on that company's
     // applications, never another's).
@@ -243,71 +226,87 @@
     }
     // How / where did you hear: only Options answers it (said even though a rule fills it). Not logged while a
     // fill runs: Chrome marks the change event from our own label click as trusted.
-    if (learnBlock(qText, f.type, value, freeCompany) === "source") return { skip: true, why: AAF.filling ? "" : "source" };
+    if (learnBlock(qText, f.type, value, freeCompany) === "source") return { skip: true, why: "source" };
     const pv = profileValue(f, state.profile);
     // A rule answers it (profile, fixed answer, office rule, ...): nothing to learn. Attestations may only
     // ever be filled from an exact learned answer, so those are learned.
-    if (AAF.adapter.isSectionField(f) || (pv !== undefined && pv !== ATTEST && pv !== AAF.NEEDS)) return { skip: true, why: sweep ? "a rule answers it" : "" };
+    if (AAF.adapter.isSectionField(f)) return { skip: true, why: "a section field (work / education / languages), filled from your profile" };
+    if (pv !== undefined && pv !== ATTEST && pv !== AAF.NEEDS) return { skip: true, why: "a rule answers it" };
     const cat = learnBlock(qText, f.type, value, freeCompany);
     if (cat) return { skip: true, why: cat, q: qText };
-    // A rule leaves it for you every time (e-signature, office attendance elsewhere, ...): never learned.
-    if (pv === AAF.NEEDS) return { skip: true, why: sweep ? "a rule leaves it for you every time" : "" };
+    // A rule that leaves the question for you (relationships, a referral of an official, ...) blocks Claude, not your
+    // own answer: it's learned, and reused (blue) the next time that rule gives up. The ones that stay yours every time
+    // (EEO, pay, start dates, AI usage, e-signatures, legal agreements ...) are blocked categories, refused just above.
     // Every question that names a company is stored for that company only (learned-answers review): this application's
     // company when the question names it, else the company it names (shared/learnrules.js `companiesIn`); relationship
     // and product-usage questions always (this application's company when none is named), Yes or No alike.
     let company = freeCompany || companyIn(qText) || RULES.companiesIn(qText)[0] || "";
     if ((isRelationship(qText) || isProductUsage(f) || isApplied(qText)) && !company) company = pageCompanies()[0] || "";
+    // A relationships question is kept for one company only, never as a general answer.
+    if (isRelationship(qText) && !company) return { skip: true, why: "relationships question, no company on this page to keep it for", q: qText };
     return { q: qText, company, lab };
   }
 
-  // Answers learned at answer time this page (label -> value): the submit sweep doesn't send them again.
+  // Answers sent at answer time this page (label -> value): the submit sweep doesn't send them again.
   const learnedNow = new Map();
+
+  // Every learned answer is saved by the background (background.js saveLearned, message LEARN_SAVE): one save path for
+  // answer time and submit, classified there (the learning classifier, cached), merged into `learned` in one queue, and
+  // logged in the service worker ("learn saved: ..."). Before 1.2.1 learn() wrote storage itself and classified through
+  // CLASSIFY_LEARN, while the submit sweep used LEARN_SAVE; the background's drops were logged only when the page was
+  // still there to hear the reply, so a refused answer left no trace at all.
+  let classifierSaid = "";
+  function sendLearn(entries, via) {
+    for (const x of entries) AAF.dbg(`learn: ${String(x.q).slice(0, 80)} -> ${JSON.stringify(x.a.length > 80 ? x.a.slice(0, 77) + "..." : x.a)} sent to background (${via}${x.company ? `, only for ${x.company}` : ", general"}; the classifier checks it before it's saved)`);
+    let p;
+    try {
+      p = chrome.runtime.sendMessage({ type: "LEARN_SAVE", entries, via });
+    } catch (e) {
+      AAF.dbg(`learn: save failed: ${e.message || e}`);
+      return Promise.resolve(null);
+    }
+    return Promise.resolve(p).then((res) => {
+      if (res?.error) AAF.dbg(`learn: save failed: ${res.error}`);
+      if (res?.classifier && classifierSaid !== res.classifier) {
+        classifierSaid = res.classifier;
+        AAF.dbg(`learn: the question classifier is unavailable (${res.classifier}); the patterns alone decided`);
+      }
+      for (const q of res?.saved || []) AAF.dbg(`learn: saved by the background: ${String(q).slice(0, 80)}`);
+      for (const d of res?.dropped || []) AAF.dbg(`learn: skipped (${d.kind}${d.classified ? ", classified" : ""}): ${String(d.q).slice(0, 80)}`);
+      return res;
+    }, (e) => {
+      AAF.dbg(`learn: save failed: ${e?.message || e}`);
+      return null;
+    });
+  }
 
   async function learn(f, value) {
     // Orphaned after an extension reload: chrome.storage would throw "Extension context invalidated".
     if (!AAF.alive()) return;
-    if (!state.settings.learn || !value || f.nl.length < 8) return;
+    if (!value) return;
     // Never while a fill runs (Chrome marks the change event from our own label click as trusted), nor just
-    // after a stopped one (its last clicks' events can arrive late).
+    // after a stopped one (its last clicks' events can arrive late). Not logged: these are our own clicks.
     if (AAF.filling || Date.now() < (AAF.noLearnUntil || 0)) return;
+    const lab = f.label.slice(0, 80);
+    if (!state.settings.learn) return AAF.dbg(`learn: skipped (learning is off in the popup): ${lab}`);
+    // No question label (the fill's resolver found none): say which field, with its markup, so the page's structure
+    // shows in the log (Fennick's Ashby rating logged "label too short to be a question: " and nothing else).
+    if (!f.nl) return AAF.dbg(`learn: skipped (no question label found for this ${f.type}${f.id ? ` #${f.id}` : ""}): ${AAF.fieldHtml?.(f) || ""}`);
+    if (f.nl.length < 8) return AAF.dbg(`learn: skipped (label too short to be a question): "${lab}"`);
     // Never learned: sensitive fields, dates (a change event only sees one box, "2027"), compensation,
     // notice periods, file uploads (never a file path), location / attendance, availability, fixed answers
     // (shared/learnrules.js). Availability answers go stale ("When are you available?" was once learned as
     // 10/21/2026).
+    // Already sent with this value by the submit sweep (a quick submit right after your answer): not sent twice.
+    if (swept.get(f.label) === value) return;
     const chk = learnCheck(f, value);
     if (chk.skip) {
-      if (chk.why) AAF.dbg(`not learned (${chk.why}): ${(chk.q && !/^(sensitive|job search page|search filter|free-text|generic label|source)/.test(chk.why) ? chk.q : f.label).slice(0, 80)}`);
+      AAF.dbg(`learn: skipped (${chk.why || "nothing to learn"}): ${(chk.q && !/^(sensitive|job search page|search filter|free-text|generic label|source)/.test(chk.why) ? chk.q : f.label).slice(0, 80)}`);
       return;
     }
-    const { q: qText, company } = chk;
     if (f.c.dataset.wdaf) unmark(f.c);
-    // The backstop: the question is classified (Haiku, background.js) before it's saved; answers given close
-    // together on a page go in one batch.
-    const kind = await classifyQueued(qText);
-    if (kind && kind !== "general") {
-      AAF.dbg(`not learned (${kind}, classified): ${qText.slice(0, 80)}`);
-      return;
-    }
-    let learned;
-    try {
-      ({ learned = [] } = await chrome.storage.local.get("learned"));
-    } catch {
-      return; // the context went away mid-call
-    }
-    // New answers wait in "Pending review" (Options) unless "Reuse learned answers without review" is on; the
-    // same answer to an approved entry stays approved.
-    const q = qText;
-    const n = norm(q);
-    const i = learned.findIndex((x) => norm(x.q) === n);
-    const same = i >= 0 && learned[i].a === value && !learned[i].pending;
-    const entry = { q, a: value, type: f.type, updated: Date.now(), ...(kind ? { classified: kind } : {}), ...(company ? { company } : {}), ...(same || state.settings.learnNoReview ? {} : { pending: true }) };
-    AAF.dbg(`learned${company ? ` (only for ${company})` : ""}${entry.pending ? ", pending your review in Options" : ""}: ${f.label.slice(0, 80)}`);
     learnedNow.set(f.label, value);
-    if (i >= 0) learned[i] = entry;
-    else learned.push(entry);
-    try {
-      await chrome.storage.local.set({ learned });
-    } catch {}
+    await sendLearn([{ q: chk.q, a: value, type: f.type, ...(chk.company ? { company: chk.company } : {}) }], "answer time");
   }
 
   // ------------------------------------------------------------- learning at submit (every portal but Workday / YC)
@@ -319,7 +318,7 @@
   // clicked: the listeners only read. Free text (a draft you rewrote, your own textarea answer) is saved for this
   // company only. Answers learn() already saved with the same value aren't sent again.
   const swept = new Map(); // label -> value sent this page
-  const SWEEP_TYPES = new Set(["text", "textarea", "dropdown", "radio"]);
+  const SWEEP_TYPES = new Set(["text", "textarea", "dropdown", "radio", "checkgroup"]);
   function learnSweep(via) {
     const A = AAF.adapter;
     if (!A?.learnOnSubmit || !AAF.alive() || !state.settings.learn) return;
@@ -333,12 +332,12 @@
     const mine = fields.filter((f) => f.label && SWEEP_TYPES.has(f.type) && AAF.editedByUser?.(f));
     if (!mine.length) return;
     if (!onApplicationPage()) {
-      AAF.dbg(`learning at ${via}: not an application page, nothing learned`);
+      AAF.dbg(`learn: skipped at ${via} (not an application page): ${mine.length} answers`);
       return;
     }
     const entries = [];
     for (const f of mine) {
-      const value = String(A.currentValue?.(f) || "").trim();
+      const value = String((A.learnValue || A.currentValue)?.(f) || "").trim();
       if (!value) continue;
       if (swept.get(f.label) === value || learnedNow.get(f.label) === value) continue;
       swept.set(f.label, value);
@@ -346,18 +345,13 @@
       let chk = learnCheck(f, value, { sweep: true });
       if (!chk.skip && f.nl.length < 8) chk = { skip: true, why: "label too short to be a question" };
       if (chk.skip) {
-        AAF.dbg(`not learned at ${via} (${chk.why || "nothing to learn"}): ${f.label.slice(0, 80)}`);
+        AAF.dbg(`learn: skipped at ${via} (${chk.why || "nothing to learn"}): ${f.label.slice(0, 80)}`);
         continue;
       }
       entries.push({ q: chk.q, a: value, type: f.type, ...(chk.company ? { company: chk.company } : {}) });
-      AAF.dbg(`learned: ${chk.q.slice(0, 80)} -> ${JSON.stringify(value.length > 80 ? value.slice(0, 77) + "..." : value)} (${A.name}${chk.company ? `, only for ${chk.company}` : ""}; at ${via}, the classifier checks it before it's saved)`);
     }
     if (!entries.length) return;
-    try {
-      chrome.runtime.sendMessage({ type: "LEARN_SAVE", entries, via }).then((res) => {
-        for (const d of res?.dropped || []) AAF.dbg(`not learned (${d.kind}, classified): ${String(d.q).slice(0, 80)}`);
-      }, () => {});
-    } catch {}
+    sendLearn(entries, `${A.name}, at ${via}`);
   }
   // A click on the page's own submit / apply button (yours: trusted), or the form's submit event. Capture phase,
   // read-only.
@@ -370,11 +364,18 @@
   }
   // Fixtures dispatch untrusted events; only a test page (main world) can set this flag.
   const trusted = (e) => e.isTrusted || !!globalThis.AAF_TEST_TRUSTED_EVENTS;
+  AAF.trustedEvent = trusted;
   function watchSubmit() {
     document.addEventListener("click", (e) => { if (trusted(e) && isSubmitControl(e.target)) learnSweep("submit"); }, true);
     document.addEventListener("submit", (e) => { if (trusted(e)) learnSweep("submit"); }, true);
     window.addEventListener("pagehide", () => learnSweep("pagehide"), true);
   }
 
-  Object.assign(AAF, { learnSweep, watchSubmit, learnCheck, state, loadState, findLearned, learnedScope: scopeOf, learnBlock, pageCompanies, companyIn, usableLearned: usable, jobSearchPage, findLearnedFor, genericLabel, isProductUsage, noClaudeWhy, isRelationshipQ: isRelationship, SENSITIVE, AVAILABILITY_Q, isSecretInput, isSensitive, onApplicationPage, learn });
+  // A learned answer as a value to fill: a checkbox group's set (" | "-separated ticked options) checks each of them.
+  function learnedFill(f, hit) {
+    if (f.type === "checkgroup" && hit.type === "checkgroup") return { checkAll: String(hit.a).split("|").map((t) => t.trim()).filter(Boolean), what: "learned answer" };
+    return hit.a;
+  }
+
+  Object.assign(AAF, { learnedFill, sendLearn, learnSweep, watchSubmit, learnCheck, state, loadState, findLearned, learnedScope: scopeOf, learnBlock, pageCompanies, companyIn, usableLearned: usable, jobSearchPage, findLearnedFor, genericLabel, isProductUsage, noClaudeWhy, isRelationshipQ: isRelationship, SENSITIVE, AVAILABILITY_Q, isSecretInput, isSensitive, onApplicationPage, learn });
 })();

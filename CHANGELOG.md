@@ -4,6 +4,24 @@ Company names in this file are fictional stand-ins for the job postings that tau
 
 ## Unreleased
 
+### Fixed
+
+- Learning saved nothing new on 1.2.0, on Workday or Ashby. Each answer was refused by a filter, and the refusals were logged only where you couldn't see them:
+  - "To the best of your knowledge, are you a referral or relative of a current Senior Government Official?" and "... a referral of a current Senior Commercial Official of a client?" (a bank's Workday form) counted as recruiting status. They are relationships questions now: learned for that company only, and the learning classifier no longer overrules that.
+  - A question a rule leaves for you (another country's citizenship, ...) was never learned and never filled from a learned answer. Your approved answer now fills it, outlined blue. A rule giving up still keeps Claude out. EEO, pay, start dates, AI-usage questions, e-signatures and legal agreements stay never learned.
+  - "Have you taken part in enterprise customer security reviews, such as security questionnaires ...?" was skipped as sensitive ("security questionnaires" matched "security question"). Only whole security questions / answers count now, so it goes through the usual rules, learned answers and Claude.
+- A referral question on a Workday site whose company is only in the web address (wd1.myworkdaysite.com/recruiting/<company>/...) was still refused live as previous employment: no company was found to keep it for, so the learning classifier's verdict decided. Referral and relative questions about an employee, an official or a client's officer now count as relationships before the work-history check; the classifier never overrules a relationships question; the company is read from that kind of web address too; and a relationships question with no company to keep it for is refused with that reason, never saved as a general answer. Real work-history questions ("Have you ever been employed by ...?", "Are you a current or former employee of ...?") still go to the work-history rule.
+- A role title was taken for the company ("Senior Commercial Official"): such answers were saved "only for senior commercial official", which could match another company's form. Role titles are never a company now. Entries saved that way aren't reused: answer the question again on that company's form.
+- Ashby checkbox groups were never learned ("Why are you interested in working at <company>? Select all that apply."): ticking options saved nothing. Your ticks are now learned as the set of options you ticked, and the next application at that company ticks the same ones. Every portal's answer listeners now find the field the same way the fill does (its question label included) and read your answer the way the fill reads it, also for Yes / No buttons, Workable's styled options and dropdowns whose menu opens outside the field (Gem): those are learned when you answer, not only at submit.
+- A question naming the company with an apostrophe ("how would you rate Fennick’s position in AI ...?") was learned as a general answer and reused at other companies. It is kept for that company only now.
+- A field whose question label can't be found is logged with its markup (`unhandled field: (no label) ...; its markup: ...`, `learn: skipped (no question label found ...)`), so the page's structure shows in the log. Radio and checkbox groups read their question title before other labels.
+- Every answer is now saved in the background, at answer time and at submit alike, one save at a time (two saves at once could lose one). The page console says `learn: <question> -> ... sent to background` or `learn: skipped (<reason>)`. The service worker's console says `learn saved: <question> (pending, scope <company or general>)`, `learn not saved: ...` or `learn save failed: ...`.
+- Travel questions ("This role involves travel to partner sites ... Which best describes your availability?") were classified as office / location, and the office rule searched the options for your city (FAIL). They are travel questions now, answered from Options.
+
+### New
+
+- Options "Willing to travel for work" (Fixed answers; was "Willing to travel"): As required (the old Maximum, the most offered), With some limits, Within the country only, No, or blank. Each picks the option that says the same, Yes on a Yes / No question, or a sentence in a text box. When it's blank, travel questions are left for you (logged; never Claude).
+
 ## 1.2.0 (2026-12-11)
 
 ### New

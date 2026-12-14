@@ -114,7 +114,7 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     return true;
   }
   if (msg?.type === "LEARN_SAVE") {
-    saveLearned(msg.entries || [])
+    queueLearnSave(msg.entries || [], msg.via || "")
       .then(sendResponse)
       .catch((e) => sendResponse({ error: String(e?.message || e) }));
     return true;
@@ -859,7 +859,7 @@ const CLASSIFY_SYSTEM = `You sort job application questions into categories. For
 ${RULES.CLASSIFY_CATEGORIES.map((c) => `- ${c}`).join("\n")}
 - general (anything else)
 
-Meanings: availability = start dates, when the candidate can begin / join, notice before starting, cohorts or start terms; recruiting status = deadlines, timelines, other offers or interviews, time-sensitive situations, referrals; compensation = pay, salary, rates; location / attendance = onsite / hybrid / remote / relocation / commuting; job-specific requirement = whether the candidate meets this posting's requirements; years of experience = how many years; education status = current degree progress, graduation dates, highest education; attestation = statements to certify or agree to; consent = permission to be contacted; source = how they heard about the job; sensitive = passwords, ID numbers, dates of birth, bank details; EEO / self-identification = gender, race, veteran, disability, orientation, age; search filter = a bare filter label like "Category"; file upload = attach a file; notice period = notice owed to a current employer; fixed answer: travel = willingness to travel; fixed answer: non-compete = non-compete or restrictive agreements.
+Meanings: availability = start dates, when the candidate can begin / join, notice before starting, cohorts or start terms; recruiting status = deadlines, timelines, other offers or interviews, time-sensitive situations, whether the candidate was referred for this job; relationships (relatives, close relationships, being a relative or a referral of an employee, official or client) = general; compensation = pay, salary, rates; location / attendance = onsite / hybrid / remote / relocation / commuting; job-specific requirement = whether the candidate meets this posting's requirements; years of experience = how many years; education status = current degree progress, graduation dates, highest education; attestation = statements to certify or agree to; consent = permission to be contacted; source = how they heard about the job; sensitive = passwords, ID numbers, dates of birth, bank details; EEO / self-identification = gender, race, veteran, disability, orientation, age; search filter = a bare filter label like "Category"; file upload = attach a file; notice period = notice owed to a current employer; fixed answer: travel = willingness to travel; fixed answer: non-compete = non-compete or restrictive agreements.
 
 Respond with ONLY a JSON array, no other text:
 [{"id": <number>, "category": "<name>"}]` + PAGE_DATA_RULE;
@@ -894,24 +894,52 @@ async function classifyQuestions(questions) {
 // they're classified (one batch, the learning classifier's cache) and merged into `learned` like learn() does: a
 // never-learn category is dropped, the same answer to an approved entry stays approved, anything else waits in Pending
 // review unless "Reuse learned answers without review" is on. Done here so it completes after the page has gone.
-async function saveLearned(entries) {
+// Every learned answer comes here (answer time and submit alike). Saves run one after another: two at once read the same
+// `learned`, and the second write lost the first's entry.
+let learnSaveChain = Promise.resolve();
+function queueLearnSave(entries, via = "") {
+  const run = learnSaveChain.then(() => saveLearned(entries, via));
+  learnSaveChain = run.catch(() => {});
+  return run.catch((e) => {
+    console.error(`[autofill] learn save failed: ${e?.message || e}`);
+    return { error: String(e?.message || e), saved: [], dropped: [] };
+  });
+}
+// A company-scoped relationships question (relatives / a referral of an official or employee, the rule leaves it for
+// you): the classifier read "referral" as recruiting status and "to the best of your knowledge" as an attestation, and
+// dropped them; the patterns (shared/learnrules.js RELATIONSHIP_Q) know them, so its veto doesn't apply.
+// Since 1.2.1 the classifier never vetoes a relationships question, with or without a company (Fernmoor Bank, Workday: Haiku
+// called a client official's referral "previous employment"); one without a company isn't saved (below), never as general.
+const isRelQ = (x) => RULES.RELATIONSHIP_Q.test(RULES.norm(x.q));
+const classifierMayVeto = (x) => !isRelQ(x);
+async function saveLearned(entries, via = "") {
   entries = entries.filter((x) => x && String(x.q || "").trim() && String(x.a || "").trim());
   if (!entries.length) return { saved: [], dropped: [] };
+  const at = via ? ` (${via})` : "";
   const cls = await classifyQuestions(entries.map((x) => x.q)).catch((e) => ({ error: String(e?.message || e) }));
+  if (cls?.error) console.log(`[autofill] learn: the question classifier is unavailable (${cls.error}); the patterns alone decide`);
   const kinds = cls?.categories || {};
   const { learned = [], settings = {} } = await chrome.storage.local.get(["learned", "settings"]);
   const saved = [];
   const dropped = [];
   for (const x of entries) {
     const kind = kinds[String(x.q).trim()] || "";
-    if (kind && kind !== "general") {
-      dropped.push({ q: x.q, kind });
+    if (kind && kind !== "general" && classifierMayVeto(x)) {
+      dropped.push({ q: x.q, kind, classified: true });
+      console.log(`[autofill] learn not saved: ${String(x.q).slice(0, 100)} (${kind}, classified)${at}`);
       continue;
     }
+    if (isRelQ(x) && !String(x.company || "").trim()) {
+      dropped.push({ q: x.q, kind: "relationships question, no company to keep it for" });
+      console.log(`[autofill] learn not saved: ${String(x.q).slice(0, 100)} (a relationships question with no company to keep it for; never saved as a general answer)${at}`);
+      continue;
+    }
+    if (kind && kind !== "general") console.log(`[autofill] learn: classified "${kind}", but a relationships question for ${x.company} is yours to answer: saved anyway: ${String(x.q).slice(0, 100)}`);
     // The pattern checks once more, with the entry's company (free text is allowed only for one company).
     const cat = RULES.blockedCategory(x.q, x.type, x.a, x.company);
     if (cat) {
       dropped.push({ q: x.q, kind: cat });
+      console.log(`[autofill] learn not saved: ${String(x.q).slice(0, 100)} (${cat})${at}`);
       continue;
     }
     const n = RULES.norm(x.q);
@@ -921,6 +949,7 @@ async function saveLearned(entries) {
     if (i >= 0) learned[i] = entry;
     else learned.push(entry);
     saved.push(x.q);
+    console.log(`[autofill] learn saved: ${String(x.q).slice(0, 100)} = ${JSON.stringify(String(x.a).slice(0, 60))} (${entry.pending ? "pending" : "approved"}, scope ${x.company || "general"})${at}`);
   }
   if (saved.length) await chrome.storage.local.set({ learned });
   return { saved, dropped, ...(cls?.error ? { classifier: cls.error } : {}) };

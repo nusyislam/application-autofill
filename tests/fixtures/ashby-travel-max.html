@@ -1,0 +1,110 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Software Engineer at Tallowmere</title>
+<script>
+window.__logs = [];
+window.__errors = [];
+const origLog = console.log;
+console.log = (...a) => {
+  if (a[0] === "[autofill]") window.__logs.push(a.slice(1).map((x) => (typeof x === "string" ? x : x && x.nodeType ? "<" + x.tagName + ">" : JSON.stringify(x))).join(" "));
+  origLog(...a);
+};
+window.addEventListener("error", (e) => window.__errors.push("error: " + e.message + " @ " + (e.filename || "").split("/").pop() + ":" + e.lineno));
+window.addEventListener("unhandledrejection", (e) => window.__errors.push("rejection: " + (e.reason && e.reason.stack || e.reason)));
+const STORE = {
+  profile: {
+    firstName: "Test", lastName: "Applicant", email: "test@example.com", phone: "6465550100",
+    experiences: [{ company: "Northwind", title: "Engineering Intern", startMonth: "06", startYear: "2026", endMonth: "08", endYear: "2026" }],
+    education: [{ school: "Lakeview University", degreeOptions: "Bachelor of Engineering", field: "Computer Engineering", endYear: "2027" }],
+    expectedGraduation: "05/2027",
+    country: "United States of America", city: "Springfield", state: "New York", zip: "10001",
+    answers: { workAuth: "Yes", sponsorship: "No", over18: "Yes", citizen: "Yes", usPerson: "Yes", relocate: "Yes", travel: "Maximum" },
+    eeo: {}, applicationLocation: { search: "New York", matches: "New York, NY" }, api: { key: "test-key", model: "stub" },
+  },
+  settings: { useAI: true, learn: true, drafts: true, threshold: 0.75 },
+  learned: [],
+};
+let onMsg = null;
+// The learning classifier as Haiku answered on the 1.2.0 prompt; Claude's HTTP call is the only stub on the background
+// side (the runner inlines the real background.js below the content scripts).
+window.__classifyCalls = [];
+window.__bgFetch = async (url, opts) => {
+  const body = JSON.parse(opts.body);
+  const m = String(body.messages[0].content).match(/<page_data name="questions">\n([\s\S]*?)\n<\/page_data>/);
+  const qs = m ? JSON.parse(m[1]) : [];
+  window.__classifyCalls.push(qs.map((q) => q.question.slice(0, 50)));
+  const cat = (q) => /travel/i.test(q) ? "fixed answer: travel" : /salary|pay\b/i.test(q) ? "compensation" : /referr/i.test(q) ? "recruiting status" : /to the best of/i.test(q) ? "attestation" : "general";
+  const text = JSON.stringify(qs.map((q) => ({ id: q.id, category: cat(q.question) })));
+  return { ok: true, status: 200, json: async () => ({ model: "stub-haiku", stop_reason: "end_turn", content: [{ type: "text", text }] }) };
+};
+window.chrome = {
+  storage: {
+    local: {
+      get: async (keys) => {
+        const ks = typeof keys === "string" ? [keys] : Array.isArray(keys) ? keys : Object.keys(keys || {});
+        const out = {};
+        for (const k of ks) if (STORE[k] !== undefined) out[k] = JSON.parse(JSON.stringify(STORE[k]));
+        return out;
+      },
+      set: async (o) => Object.assign(STORE, JSON.parse(JSON.stringify(o))),
+    },
+    onChanged: { addListener: () => {} },
+  },
+  runtime: {
+    id: "test-extension",
+    onMessage: { addListener: (fn) => (onMsg = fn) },
+    sendMessage: async (msg) => {
+      // Whatever reaches Claude shows in the AI line; it has no answer for any of them.
+      if (msg.type === "ASK_AI") { window.__ai = (window.__ai || []).concat(msg.questions.map((q) => q.question.slice(0, 60))); return { model: "stub-model", answers: msg.questions.map((q) => ({ id: q.id, answer: null, confidence: 0 })) }; }
+      // The question classifier as on the real run: the travel radio was "relocation / office".
+      if (msg.type === "CLASSIFY_ASK") return { model: "stub-haiku", categories: msg.questions.map((q) => ({ id: q.id, category: /travel/i.test(q.question) ? "relocation / office" : "other" })) };
+      if (msg.type === "DRAFT") return { model: "stub-draft", included: {}, answers: msg.questions.map((q) => ({ id: q.id, answer: null, reason: "stub" })) };
+      if (msg.type === "LEARN_SAVE" || msg.type === "CLASSIFY_LEARN") return window.__bgSend(msg);
+      if (msg.type === "MAP_MEANING") return { model: "stub-haiku", choice: null };
+      return {};
+    },
+  },
+};
+window.__runFill = () => new Promise((res) => onMsg({ type: "FILL" }, {}, res));
+</script>
+</head>
+<body>
+<!-- The same travel questions with "Willing to travel for work" = As required (stored as Maximum, the default). -->
+<h1>Software Engineer</h1>
+<div class="ashby-application-form-container">
+<div class="ashby-application-form-section-container">
+  <div class="ashby-application-form-field-entry" data-field-path="r1"><fieldset class="ashby-application-form-input-radio-group"><label class="ashby-application-form-question-title _required_x" for="r1">Have you taken part in enterprise customer security reviews, such as security questionnaires, architecture reviews or penetration-test remediation?</label><div><input type="radio" id="r10" name="r1" value="Yes"><label for="r10">Yes</label></div><div><input type="radio" id="r11" name="r1" value="No"><label for="r11">No</label></div></fieldset></div>
+  <div class="ashby-application-form-field-entry" data-field-path="r2"><fieldset class="ashby-application-form-input-radio-group"><label class="ashby-application-form-question-title _required_x" for="r2">This role involves travel to partner sites for launches and security reviews. Which best describes your availability?</label><div><input type="radio" id="r20" name="r2" value="I can travel as the role requires"><label for="r20">I can travel as the role requires</label></div><div><input type="radio" id="r21" name="r2" value="I can travel with some limits, such as advance notice or trip length"><label for="r21">I can travel with some limits, such as advance notice or trip length</label></div><div><input type="radio" id="r22" name="r2" value="I can travel within the country only"><label for="r22">I can travel within the country only</label></div><div><input type="radio" id="r23" name="r2" value="I cannot travel for work"><label for="r23">I cannot travel for work</label></div></fieldset></div>
+  <div class="ashby-application-form-field-entry" data-field-path="d1"><label class="ashby-application-form-question-title" for="d1">Are you willing to travel up to 25% of the time?</label><select id="d1" name="d1"><option></option><option>Yes</option><option>No</option></select></div>
+  <div class="ashby-application-form-field-entry" data-field-path="d2"><label class="ashby-application-form-question-title" for="d2">What is your travel availability?</label><select id="d2" name="d2"><option></option><option>0%</option><option>Up to 25%</option><option>Up to 50%</option><option>Up to 100%</option></select></div>
+  <div class="ashby-application-form-field-entry" data-field-path="t1"><label class="ashby-application-form-question-title" for="t1">Are you able to travel for work? Please describe any limits.</label><input class="ashby-application-form-input-text" id="t1" name="t1" type="text"></div>
+</div>
+</div>
+<pre id="out"></pre>
+<!--SCRIPTS-->
+<!--BACKGROUND-->
+<script>
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const fields = (tag) => [...document.querySelectorAll("[data-field-path]")].map((e) => {
+  const lab = e.querySelector("label").textContent.trim();
+  const r = e.querySelector("input[type=radio]:checked");
+  const t = e.querySelector("input[type=text], textarea, select");
+  const v = r ? r.value : t ? t.value : "";
+  return tag + lab.slice(0, 60) + " = " + JSON.stringify(v) + " mark=" + (e.dataset.wdaf || e.querySelector("[data-wdaf]")?.dataset.wdaf || "-");
+});
+
+setTimeout(async () => {
+  let stats;
+  try { stats = await window.__runFill(); } catch (e) { window.__errors.push("run: " + e.stack); }
+  document.getElementById("out").textContent = "@@BEGIN\n" + [
+    "STATS " + JSON.stringify(stats), "AI " + JSON.stringify(window.__ai || []),
+    ...window.__errors.map((e) => "ERR " + e),
+    ...window.__logs.map((l) => "LOG " + l),
+    ...fields("FIELD "),
+  ].join("\n") + "\n@@END";
+}, 500);
+</script>
+</body>
+</html>

@@ -155,6 +155,47 @@ const BANNED = ["temperature", "top_p", "top_k"];
     store.learned = [];
     store.learnedDeleted = [];
   }
+  // One save path for answer time and submit (1.2.1): saves arriving together are queued (two at once read the same
+  // `learned` and the second write lost the first); a company-scoped relationships / referral question is kept when the
+  // classifier calls it recruiting status (the 1.2.0 prompt listed referrals there), a general one isn't; every save and
+  // drop is logged in the worker.
+  {
+    store.learned = [];
+    store.learnedDeleted = [];
+    store.learnClassCache = {};
+    const saved = reply;
+    reply = { status: 200, json: { content: [{ type: "text", text: "[{\"id\": 0, \"category\": \"recruiting status\"}]" }], stop_reason: "end_turn" } };
+    const ref = "To the best of your knowledge, are you a referral of a current Fernmoor Bank employee?";
+    const [a, b] = await Promise.all([
+      ctx.queueLearnSave([{ q: ref, a: "No", type: "dropdown", company: "fernmoor bank" }], "answer time"),
+      ctx.queueLearnSave([{ q: "Were you referred by an employee for this job?", a: "No", type: "dropdown" }], "answer time"),
+    ]);
+    reply = saved;
+    const kept = store.learned.find((x) => x.q === ref);
+    const ok = kept?.company === "fernmoor bank" && kept.pending && store.learned.length === 1 && a.saved.length === 1 && b.dropped[0]?.kind === "recruiting status";
+    if (ok) console.log("ok   learn save queue: the company-scoped referral question saved despite the classifier; the general one dropped");
+    else { console.log(`FAIL learn save queue: ${JSON.stringify({ a, b, learned: store.learned })}`); failed++; }
+    // Fernmoor Bank (live, 1.2.1): Haiku called a client official's referral "previous employment"; a relationships
+    // question is never vetoed by the classifier, and one with no company is not saved (never as a general answer).
+    store.learned = [];
+    store.learnClassCache = {};
+    reply = { status: 200, json: { content: [{ type: "text", text: "[{\"id\": 0, \"category\": \"previous employment (work history rule)\"}]" }], stop_reason: "end_turn" } };
+    const sco = "To the best of your knowledge, are you a referral of a current Senior Commercial Official of a client?";
+    const c = await ctx.queueLearnSave([{ q: sco, a: "No", type: "dropdown", company: "fernmoor" }], "answer time");
+    store.learnClassCache = {};
+    const d = await ctx.queueLearnSave([{ q: sco + " (no company)", a: "No", type: "dropdown" }], "answer time");
+    reply = saved;
+    if (c.saved.length === 1 && store.learned.length === 1 && store.learned[0].company === "fernmoor" && /no company/.test(d.dropped[0]?.kind || "")) console.log("ok   learn save: a referral of a client's official kept despite a previous-employment verdict; without a company not saved");
+    else { console.log(`FAIL learn save referral: ${JSON.stringify({ c, d, learned: store.learned })}`); failed++; }
+    reply = { status: 200, json: { content: [{ type: "text", text: "[{\"id\": 0, \"category\": \"general\"}]" }], stop_reason: "end_turn" } };
+    store.learned = [];
+    await Promise.all(["one", "two", "three"].map((w) => ctx.queueLearnSave([{ q: `Which ${w} language do you use most often?`, a: "Python", type: "dropdown" }], "answer time")));
+    reply = saved;
+    if (store.learned.length === 3) console.log("ok   learn save queue: three saves at once, three entries");
+    else { console.log(`FAIL learn save queue: ${store.learned.length} of 3 entries kept`); failed++; }
+    store.learned = [];
+    store.learnClassCache = {};
+  }
   // The meaning mapper's budget and a reply cut off at max_tokens (Kestrel: 200 tokens cut it off, and the retry carried
   // the truncated reply): sent again as the same request (one user message, the DETAIL line kept, no truncated
   // assistant turn) with four times the room.

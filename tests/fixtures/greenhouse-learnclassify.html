@@ -86,7 +86,7 @@ window.__runFill = () => new Promise((res) => onMsg({ type: "FILL" }, {}, res));
 <div class="job__location">New York, NY</div>
 <!-- Learning backstop (fake data): the two reported wordings are caught by the widened patterns; a start-date
      question the patterns miss is caught by the classifier (a Haiku stand-in); a general question is learned;
-     two answers given together go in one classifier call; with the classifier down, the patterns alone decide. -->
+     each answer is classified when the background saves it (one call per save, cached per question); with the classifier down, the patterns alone decide. -->
 <form id="application-form" class="application--form">
   <div class="field-wrapper"><label for="q0" id="q0-label">When is the earliest you would want to begin working with us?</label><input id="q0" type="text"></div>
   <div class="field-wrapper"><label for="q1" id="q1-label">Do you have any deadlines or timelines we should be aware of?</label><input id="q1" type="text"></div>
@@ -161,6 +161,7 @@ document.querySelectorAll(".react-select[data-value]").forEach((w) => {
 });
 </script>
 <!--SCRIPTS-->
+<!--BACKGROUND-->
 <script>
 setTimeout(async () => {
   let stats;
@@ -170,7 +171,7 @@ setTimeout(async () => {
   try {
     await AAF.learn(byLabel(/earliest/), "In two weeks");
     await AAF.learn(byLabel(/deadlines/), "An offer due Friday");
-    // answered together: one classifier call for both
+    // answered together: one save each, so one classifier call each
     await Promise.all([AAF.learn(byLabel(/get going/), "Finishing my semester"), AAF.learn(byLabel(/favorite programming/), "Rust")]);
     window.__classifierDown = true;
     await AAF.learn(byLabel(/preferred IDE/), "VS Code");

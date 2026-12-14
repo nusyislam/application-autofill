@@ -153,6 +153,9 @@
       .replace(/\s+/g, " ")
       .trim();
   const visible = (el) => !!el && el.getClientRects().length > 0;
+  // A field's container markup for the log (a field with no question label: the page's structure shows which branch
+  // the label lookup took), svg paths and long attribute values shortened.
+  const fieldHtml = (f) => String(f?.c?.outerHTML || "").replace(/<svg[\s\S]*?<\/svg>/g, "<svg/>").replace(/="([^"]{40})[^"]*"/g, '="$1..."').replace(/\s+/g, " ").slice(0, 800);
   const SKIP = Symbol("skip");
   // A text value typed exactly as given, "|" included (a Claude answer, a draft, an employer list "A | B"). A plain string
   // with "|" in a text box is an ordered fallback list from Options ("LinkedIn | Social Media | Job Board": the first is
@@ -382,5 +385,5 @@
     });
     return Promise.race([promise, stop]).finally(() => clearInterval(iv));
   }
-  Object.assign(AAF, { cancel, Cancelled, untilCancel, now, delay, focusStep, focused, fillClock, alive, buildLine, DEBUG, dbg, show, sleep, norm, visible, SKIP, literal, waitFor, checkboxOn, parseDate, splitAlts, setField, timed });
+  Object.assign(AAF, { cancel, Cancelled, untilCancel, now, delay, focusStep, focused, fillClock, alive, buildLine, DEBUG, dbg, show, sleep, norm, visible, fieldHtml, SKIP, literal, waitFor, checkboxOn, parseDate, splitAlts, setField, timed });
 })();

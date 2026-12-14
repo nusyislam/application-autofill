@@ -392,6 +392,9 @@
       // A label wrapping the control (`<label>Employer <input></label>`, iCIMS): its own text, controls stripped.
       if (!t && !isChoice) t = textOf(ctrl.closest("label"));
       if (!t) t = textOf(c.querySelector("legend"));
+      // A radio / checkbox group's question title (Ashby: a <label class="...question-title" for=<field path>> that
+      // points at nothing, beside the option labels): before any other label in the container.
+      if (!t && isChoice && group.length > 1) t = textOf([...c.querySelectorAll("[class*='question-title'], [class*='questionTitle']")].find((el) => !group.some((g) => el.contains(g))));
       if (!t) {
         // A label in the container that isn't one of the group's option labels.
         const optionLabel = (l) => {
@@ -2884,45 +2887,96 @@
     }
 
     // -------------------------------------------------------------- learning wiring
+    // One way for every field type, built on the fill's own discover() (so the question label is the one the fill
+    // resolved) and the fill's own reading of the answer (currentValue): a checkbox group's answer is the set of ticked
+    // options. Fennick (Ashby): ticks in "Why are you interested in working at X? Select all that apply." were
+    // never learned (checkbox changes returned before learn()), and an answer was handed to whatever field's container
+    // held the control first in discovery order, not the field it belongs to.
+    // The field an element belongs to: the field whose own controls include it, else the innermost field container
+    // holding it.
+    function fieldOf(el, fields = discover()) {
+      const own = fields.find((f) => f.group.includes(el) || f.ctrl === el);
+      if (own) return own;
+      const holders = fields.filter((f) => f.c.contains(el));
+      return holders.find((f) => !holders.some((o) => o !== f && f.c.contains(o.c) && f.c !== o.c)) || null;
+    }
+    // The answer to learn: the ticked options of a checkbox group, " | "-separated (reused as "check all of these");
+    // otherwise what the field shows (the same reading as the fill's verification).
+    function learnValue(f) {
+      if (f.type === "checkgroup") return choiceOptions(f.c, "checkbox").filter((o) => o.el.checked).map((o) => o.text).join(" | ");
+      return currentValue(f);
+    }
+    // Choice answers are read once the page has updated (a styled checkbox / radio, a toggle, a portal menu): 250 ms
+    // after your last click or change in the field, from the live field.
+    const soon = new Map();
+    function learnSoon(f) {
+      // Never while a fill runs, nor just after a stopped one: those are our own clicks (Chrome marks some as trusted).
+      if (AAF.filling || Date.now() < (AAF.noLearnUntil || 0)) return;
+      clearTimeout(soon.get(f.c));
+      soon.set(f.c, setTimeout(() => {
+        soon.delete(f.c);
+        const live = discover().find((x) => x.c === f.c || x.group.includes(f.group[0])) || f;
+        const v = String(learnValue(live) || "").trim();
+        if (AAF.filling) return;
+        if (v) AAF.learn(live, v);
+        else AAF.dbg(`learn: nothing to learn (no answer shown): ${live.type} "${live.label.slice(0, 80)}"`);
+      }, 250));
+    }
+    // The field whose menu you opened last (Gem / Rippling / iCIMS widgets open their options in a portal at the end of
+    // the page, outside the field: the option click alone can't be tied to it).
+    let menuField = null;
     function watchUserAnswers() {
-      const fieldOf = (el) => discover().find((f) => f.group.includes(el) || f.c.contains(el));
       document.addEventListener(
         "change",
         (e) => {
           const t = e.target;
-          if (!e.isTrusted || AAF.isSecretInput(t) || !t.matches?.("input, select, textarea") || t.type === "file" || isCombo(t)) return;
+          if (!AAF.trustedEvent(e) || AAF.isSecretInput(t) || !t.matches?.("input, select, textarea") || t.type === "file" || isCombo(t)) return;
           const f = fieldOf(t);
           // A Yes / No's hidden checkbox: set by us (commitMirror's click fires a change Chrome marks as trusted, which
           // removed the blue outline); your own answer is a button click, seen below.
           if (!f || f.kind === "toggle") return;
-          let v;
-          if (t.type === "radio") v = choiceOptions(f.c, "radio").find((o) => o.el.checked)?.text;
-          else if (t.type === "checkbox") {
+          // A single checkbox (consent, "I agree"): never learned, only its outline taken away.
+          if (f.type === "checkbox") {
             if (f.c.dataset.wdaf) unmark(f.c);
             return;
-          } else if (t.tagName === "SELECT") v = t.selectedOptions[0]?.text;
-          else v = t.value;
+          }
+          if (f.type === "radio" || f.type === "checkgroup") return learnSoon(f);
+          const v = t.tagName === "SELECT" ? t.selectedOptions[0]?.text : t.value;
           if (v) AAF.learn(f, v.trim());
         },
         true
       );
-      // react-select picks: a click on an option in the field's menu. Toggles: a click on Yes / No.
+      // Clicks: Yes / No toggles, styled radios / checkboxes whose input fires no change (Workable's role=radio
+      // wrappers), react-select / custom dropdown options (in the field's menu, or a portal menu after you opened the
+      // field).
       document.addEventListener(
         "click",
         (e) => {
-          if (!e.isTrusted) return;
-          const btn = e.target.closest?.("button");
-          if (btn && !AAF.isOwnUI?.(btn)) {
-            const f = discover().find((x) => x.kind === "toggle" && x.group.includes(btn));
-            if (f) userToggled.add(f.c); // the post-fill re-check leaves your answer alone
-            if (f) AAF.learn(f, btn.innerText.trim());
-            if (f) return;
+          if (!AAF.trustedEvent(e)) return;
+          const target = e.target;
+          if (!target?.closest || AAF.isOwnUI?.(target)) return;
+          const fields = discover();
+          const btn = target.closest("button");
+          if (btn) {
+            const f = fields.find((x) => x.kind === "toggle" && x.group.includes(btn));
+            if (f) {
+              userToggled.add(f.c); // the post-fill re-check leaves your answer alone
+              return learnSoon(f);
+            }
           }
-          const opt = e.target.closest?.('[role="option"], [class*="option"]');
-          if (!opt) return;
-          const menu = opt.closest('[role="listbox"], [class*="menu"]');
-          const f = discover().find((x) => (x.kind === "react" || x.kind === "custom") && (x.c.contains(opt) || (menu?.id && x.ctrl.getAttribute("aria-controls") === menu.id)));
-          if (f) AAF.learn(f, opt.innerText.trim());
+          const opt = target.closest('[role="option"], [role="menuitem"], [class*="option"]');
+          const f = fieldOf(target, fields);
+          if (f && (f.kind === "react" || f.kind === "custom")) {
+            if (!opt || !f.c.contains(opt)) menuField = f; // opening it
+            else return learnSoon(f); // an option inside the field
+            return;
+          }
+          if (f && (f.type === "radio" || f.type === "checkgroup") && target.closest('[role="radio"], [role="checkbox"]')) return learnSoon(f);
+          if (!opt || f) return;
+          // An option outside every field: the menu of the dropdown you opened last (aria-controls when it says so).
+          const menu = opt.closest('[role="listbox"], [role="menu"], menu, [class*="menu"]');
+          const owner = fields.find((x) => (x.kind === "react" || x.kind === "custom") && menu?.id && x.ctrl.getAttribute?.("aria-controls") === menu.id) || menuField;
+          if (owner) learnSoon(owner);
         },
         true
       );
@@ -2971,6 +3025,7 @@
       // An empty education / work field the late section step would fill (main.js counts them in late reveals).
       lateField: (f) => (isEduField(f) || !!f.workBlock) && !isFilled(f),
       watchUserAnswers,
+      learnValue,
       // Page-type hints. These portals are a single page; fixed answers are blue everywhere anyway.
       // learning.js: also learn your edited answers when you submit (or the page goes away), free text for this company.
       learnOnSubmit: true,

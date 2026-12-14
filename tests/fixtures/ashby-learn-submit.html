@@ -138,8 +138,8 @@ setTimeout(async () => {
     ...after.map((f) => "FIELD " + f),
     ...fields().map((f) => "FIELD at submit: " + f),
     "FIELD check: submit = clicks " + window.__submit.clicks + ", prevented " + window.__submit.prevented.some(Boolean),
-    "FIELD check: saves = " + window.__learnSaves.length + " (" + window.__learnSaves.map((x) => x.via).join(", ") + "), " + window.__learnSaves.reduce((n, x) => n + x.entries.length, 0) + " answers",
-    ...window.__learnSaves.flatMap((x) => x.entries.map((e) => "FIELD learned at " + x.via + ": " + e.q.slice(0, 60) + " = " + JSON.stringify(e.a.slice(0, 40)) + " company=" + (e.company || "-"))),
+    "FIELD check: saves = " + window.__learnSaves.length + " (" + window.__learnSaves.map((x) => x.via.replace(/^\w+, at /, "")).join(", ") + "), " + window.__learnSaves.reduce((n, x) => n + x.entries.length, 0) + " answers",
+    ...window.__learnSaves.flatMap((x) => x.entries.map((e) => "FIELD learned at " + x.via.replace(/^\w+, at /, "") + ": " + e.q.slice(0, 60) + " = " + JSON.stringify(e.a.slice(0, 40)) + " company=" + (e.company || "-"))),
   ].join("\n") + "\n@@END";
 }, 500);
 </script>

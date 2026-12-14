@@ -1,0 +1,202 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Analyst</title>
+<style>
+  body { font: 14px sans-serif; }
+  [role=listbox] { background: #fff; border: 1px solid #999; width: 320px; z-index: 5; }
+  [role=option] { padding: 4px; min-height: 20px; }
+  .ff { margin: 10px 0; }
+</style>
+<script>
+// The tenant is in the path (wd1.myworkdaysite.com/recruiting/<tenant>), and the title names no company.
+window.AAF_TEST_URL = "https://wd1.myworkdaysite.com/recruiting/fernmoor/External/job/New-York/Analyst/apply";
+window.__logs = [];
+window.__errors = [];
+const origLog = console.log;
+console.log = (...a) => {
+  if (a[0] === "[autofill]") window.__logs.push(a.slice(1).map((x) => (typeof x === "string" ? x : x && x.nodeType ? "<" + x.tagName + ">" : JSON.stringify(x))).join(" "));
+  origLog(...a);
+};
+window.addEventListener("error", (e) => window.__errors.push("error: " + e.message + " @ " + (e.filename || "").split("/").pop() + ":" + e.lineno));
+window.addEventListener("unhandledrejection", (e) => window.__errors.push("rejection: " + (e.reason && e.reason.stack || e.reason)));
+const STORE = {
+  profile: {
+    firstName: "Test", lastName: "Applicant", country: "United States of America", city: "Springfield", state: "New York", zip: "10001",
+    experiences: [{ title: "Engineering Intern", company: "Northwind" }],
+    applicationLocation: { search: "New York", matches: "New York, NY" },
+    answers: { workAuth: "Yes", sponsorship: "No", over18: "Yes", relocate: "Yes", citizen: "Yes", usPerson: "Yes" }, eeo: {}, api: { key: "test-key", model: "stub" },
+  },
+  settings: { useAI: true, learn: true, threshold: 0.75 },
+  learned: [],
+};
+let onMsg = null;
+// The learning classifier as Haiku answered live on 1.2.1 (a client official's referral = previous employment) ("recruiting status = ... referrals", "attestation =
+// statements to certify"): Claude's HTTP call is the only stub on the background side (the runner inlines the real background.js below).
+window.__classifyCalls = [];
+window.__bgFetch = async (url, opts) => {
+  const body = JSON.parse(opts.body);
+  const m = String(body.messages[0].content).match(/<page_data name="questions">\n([\s\S]*?)\n<\/page_data>/);
+  const qs = m ? JSON.parse(m[1]) : [];
+  window.__classifyCalls.push(qs.map((q) => q.question.slice(0, 50)));
+  const cat = (q) => /referr|relative|employ/i.test(q) ? "previous employment (work history rule)" : "general";
+  const text = JSON.stringify(qs.map((q) => ({ id: q.id, category: cat(q.question) })));
+  return { ok: true, status: 200, json: async () => ({ model: "stub-haiku", stop_reason: "end_turn", content: [{ type: "text", text }] }) };
+};
+window.chrome = {
+  storage: {
+    local: {
+      get: async (keys) => {
+        const ks = typeof keys === "string" ? [keys] : Array.isArray(keys) ? keys : Object.keys(keys || {});
+        const out = {};
+        for (const k of ks) if (STORE[k] !== undefined) out[k] = JSON.parse(JSON.stringify(STORE[k]));
+        return out;
+      },
+      set: async (o) => Object.assign(STORE, JSON.parse(JSON.stringify(o))),
+    },
+    onChanged: { addListener: () => {} },
+  },
+  runtime: { id: "test-extension", onMessage: { addListener: (fn) => (onMsg = fn) }, sendMessage: async (msg) => {
+    if (msg.type === "ASK_AI") { window.__ai = (window.__ai || []).concat(msg.questions.map((q) => q.question.slice(0, 50))); return { model: "stub", answers: msg.questions.map((q) => ({ id: q.id, answer: null, confidence: 0 })) }; }
+    if (msg.type === "CLASSIFY_ASK") return { model: "stub-haiku", categories: msg.questions.map((q) => ({ id: q.id, category: /referral of a current senior commercial/i.test(q.question) ? "referral" : "other" })) };
+    // Learning goes to the real background.js (inlined by the runner).
+    if (msg.type === "LEARN_SAVE" || msg.type === "CLASSIFY_LEARN") return window.__bgSend(msg);
+    if (msg.type === "MAP_MEANING") return { model: "stub-haiku", choice: null };
+    return {};
+  } },
+};
+window.__runFill = () => new Promise((res) => onMsg({ type: "FILL" }, {}, res));
+</script>
+</head>
+<body>
+<div data-automation-id="progressBar"></div>
+<h2>Application Questions</h2>
+<!-- Referral questions on a Workday site whose tenant is in the path (fictional Fernmoor Bank, fake data). Live on 1.2.1:
+     "To the best of your knowledge, are you a referral of a current Senior Commercial Official of a client ...?" was
+     refused as previous employment. Here: the same question (its company would have been the role title), one with no
+     capitalized name (no company found, so Haiku's "previous employment" verdict decided), an ordinary question, and
+     two real previous-employment questions the work-history rule answers. Fill 1, you answer three, the real background
+     saves them, you approve them, fill 2 (same company). -->
+<div class="ff" data-automation-id="formField-q1"><label>To the best of your knowledge, are you a referral of a current Senior Commercial Official of a client of the firm?<abbr>*</abbr></label>
+  <button aria-haspopup="listbox" aria-expanded="false" data-opts="Select One|Yes|No" id="q1">Select One</button></div>
+<div class="ff" data-automation-id="formField-q2"><label>To the best of your knowledge, are you a referral or relative of a current senior official of a client or a current employee of the firm?<abbr>*</abbr></label>
+  <button aria-haspopup="listbox" aria-expanded="false" data-opts="Select One|Yes|No" id="q2">Select One</button></div>
+<div class="ff" data-automation-id="formField-q3"><label>Which programming language do you use most often?<abbr>*</abbr></label>
+  <button aria-haspopup="listbox" aria-expanded="false" data-opts="Select One|Python|Java|Go" id="q3">Select One</button></div>
+<div class="ff" data-automation-id="formField-q4"><label>Have you ever been employed by Fernmoor Bank?<abbr>*</abbr></label>
+  <button aria-haspopup="listbox" aria-expanded="false" data-opts="Select One|Yes|No" id="q4">Select One</button></div>
+<div class="ff" data-automation-id="formField-q5"><label>Are you a current or former employee of Fernmoor Bank?<abbr>*</abbr></label>
+  <button aria-haspopup="listbox" aria-expanded="false" data-opts="Select One|Yes|No" id="q5">Select One</button></div>
+<div id="portal"></div>
+<pre id="out"></pre>
+
+<script>
+// ---- Workday-like dropdowns without aria-controls; popups render in a portal and linger 600 ms.
+window.__clicks = [];
+let open = null;
+const closePopup = () => {
+  if (!open) return;
+  const { btn, lb } = open;
+  btn.setAttribute("aria-expanded", "false");
+  setTimeout(() => lb.remove(), 600); // closing animation: still visible, options still clickable
+  open = null;
+};
+let resetDone = false;
+for (const btn of document.querySelectorAll("button[aria-haspopup=listbox]")) {
+  btn.addEventListener("click", () => {
+    if (open && open.btn === btn) return closePopup();
+    closePopup();
+    const lb = document.createElement("div"); lb.setAttribute("role", "listbox");
+    open = { btn, lb };
+    btn.setAttribute("aria-expanded", "true");
+    const fill = () => {
+      if (!lb.isConnected) return;
+      for (const t of btn.dataset.opts.split("|")) {
+        const o = document.createElement("div"); o.setAttribute("role", "option"); o.textContent = t;
+        o.addEventListener("click", () => {
+          window.__clicks.push(btn.id + ":" + t);
+          if (!btn.dataset.dead) btn.textContent = t;
+          if (open && open.btn === btn) closePopup();
+        });
+        lb.appendChild(o);
+      }
+    };
+    document.getElementById("portal").prepend(lb);
+    if (btn.dataset.lazy) setTimeout(fill, +btn.dataset.lazy); else fill();
+  });
+}
+document.addEventListener("keydown", (e) => { if (e.key === "Escape") closePopup(); });
+document.body.addEventListener("click", (e) => { if (open && e.target === document.body) closePopup(); });
+</script>
+<!--SCRIPTS-->
+<!--BACKGROUND-->
+<script>
+// The learn filter's category for each wording: referral / relative questions are relationships (none blocks them);
+// real previous-employment questions stay with the work-history rule; "Were you referred by" stays recruiting status.
+const CATS = [
+  "To the best of your knowledge, are you a referral of a current Senior Commercial Official of a client?",
+  "To the best of your knowledge, are you a referral of a current Senior Commercial Official of a client who is employed by a Fernmoor Bank client?",
+  "Are you a referral or relative of a current or former Fernmoor Bank employee?",
+  "Are you a relative of a current employee of Fernmoor Bank?",
+  "Are you a referral from a current Fernmoor Bank officer or director?",
+  "Have you ever been employed by Fernmoor Bank?",
+  "Are you a current or former employee of Fernmoor Bank?",
+  "Were you previously employed by Fernmoor Bank or any of its subsidiaries?",
+  "Have you ever worked for Fernmoor Bank as a contractor?",
+  "Were you referred by a current employee?",
+];
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const ANSWERS = { q1: "No", q2: "No", q3: "Python" };
+const fields = (tag) => [...document.querySelectorAll("[data-automation-id^=formField]")].map((c) =>
+  tag + c.querySelector("label").textContent.replace(/\*$/, "").slice(0, 60) + " = " + JSON.stringify(c.querySelector("button").textContent) + " mark=" + (c.dataset.wdaf || "-"));
+const learnedLines = (tag) => (STORE.learned || []).map((x) => tag + x.q.slice(0, 60) + " = " + JSON.stringify(x.a) + " company=" + (x.company || "-") + (x.pending ? " pending" : " approved"));
+setTimeout(async () => {
+  let stats1, stats2;
+  try { stats1 = await window.__runFill(); } catch (e) { window.__errors.push("run 1: " + e.stack); }
+  const after1 = fields("FIELD fill 1: ");
+  const logs1 = window.__logs.splice(0);
+  await sleep(400);
+  // You answer the three yellow dropdowns. Through the page (Workday's own listener: a click on the button, then on the option)
+  // where the build lets a test page's clicks count (AAF.trustedEvent); HEAD only hears trusted events, so there the
+  // same answers go to AAF.learn as its listener would hand them.
+  window.AAF_TEST_TRUSTED_EVENTS = true;
+  try {
+    for (const [id, v] of Object.entries(ANSWERS)) {
+      const btn = document.getElementById(id);
+      btn.click();
+      await sleep(60);
+      const opt = [...document.querySelectorAll("#portal [role=option]")].find((o) => o.textContent === v);
+      if (AAF.trustedEvent) opt.click();
+      else {
+        opt.click();
+        const f = AAF.adapter.discoverFields().find((x) => x.c.contains(btn));
+        await AAF.learn(f, v);
+      }
+      await sleep(700);
+    }
+  } catch (e) { window.__errors.push("answer: " + e.stack); }
+  await sleep(2000);
+  const learned1 = learnedLines("FIELD learned: ");
+  const logs2 = window.__logs.splice(0);
+  // You approve them in Options (Pending review), then a second application at the same company.
+  for (const x of STORE.learned || []) delete x.pending;
+  for (const id of ["q1", "q2", "q3", "q4", "q5"]) document.getElementById(id).textContent = "Select One";
+  document.querySelectorAll("[data-wdaf]").forEach((c) => delete c.dataset.wdaf);
+  try { stats2 = await window.__runFill(); } catch (e) { window.__errors.push("run 2: " + e.stack); }
+  document.getElementById("out").textContent = "@@BEGIN\n" + [
+    "STATS fill 1 " + JSON.stringify(stats1), "STATS fill 2 " + JSON.stringify(stats2),
+    "AI " + JSON.stringify(window.__ai || []), "CLASSIFY_LEARN " + JSON.stringify(window.__classifyCalls),
+    ...window.__errors.map((e) => "ERR " + e),
+    ...logs1.map((l) => "LOG fill 1: " + l),
+    ...logs2.map((l) => "LOG answers: " + l),
+    ...window.__logs.map((l) => "LOG fill 2: " + l),
+    ...(window.__bgLogs || []).map((l) => "BGLOG " + l),
+    ...CATS.map((q) => "FIELD category: " + q + " => " + (globalThis.AAF_LEARN_RULES.blockedCategory(q, "dropdown", "No") || "none (learned)")),
+    ...after1, ...learned1, "FIELD learned count: " + (STORE.learned || []).length,
+    ...fields("FIELD fill 2: "),
+  ].join("\n") + "\n@@END";
+}, 500);
+</script>
+</body>
+</html>

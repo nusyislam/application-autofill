@@ -1884,7 +1884,7 @@
     document.addEventListener(
       "click",
       (e) => {
-        if (!e.isTrusted) return;
+        if (!AAF.trustedEvent(e)) return;
         const btn = e.target.closest?.('button[aria-haspopup="listbox"]');
         if (btn) {
           const c = btn.closest(FIELD_SEL);
@@ -1902,7 +1902,7 @@
     document.addEventListener(
       "change",
       (e) => {
-        if (!e.isTrusted || AAF.isSecretInput(e.target)) return;
+        if (!AAF.trustedEvent(e) || AAF.isSecretInput(e.target)) return;
         const c = e.target.closest?.(FIELD_SEL);
         if (!c) return;
         const f = describe(c);

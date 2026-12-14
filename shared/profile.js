@@ -1055,6 +1055,41 @@
     }
     return best;
   }
+  // Options "Willing to travel for work" -> a level. "Maximum" is the stored value of "As required" (older backups).
+  const TRAVEL_NAMES = { max: "as required", limits: "with some limits", domestic: "within the country only", no: "no travel" };
+  function travelLevel(v) {
+    const n = norm(v || "");
+    if (!n) return "";
+    if (/^(maximum|max|as required|yes|any|as needed)\b/.test(n)) return "max";
+    if (/limit/.test(n)) return "limits";
+    if (/country|domestic/.test(n)) return "domestic";
+    if (/^no\b/.test(n)) return "no";
+    return "";
+  }
+  // What one option says about travel: "no", "domestic", "limits", "max", a percentage, or "" (can't tell).
+  function travelOptionLevel(t) {
+    const n = norm(t);
+    if (/^(no|none)\b|\bno travel\b|\bnot (willing|able|available|open)\b|\bunable\b|\bcannot\b|\bcan not\b|\bcant\b|^0 ?%|^0$|\b0 percent\b/.test(n)) return "no";
+    if (/\bwithin (the|my|this|one) (country|us|u s|united states|state)\b|\bdomestic(ally)?\b|\bnational(ly)? only\b|\bin country only\b|\bonly within\b/.test(n)) return "domestic";
+    if (/\b(some|certain|a few) (limits|limitations|restrictions|constraints)\b|\bwith (some )?(limits|limitations|restrictions|advance notice|notice)\b|\blimited\b|\boccasional(ly)?\b|\bminimal\b|\brarely\b/.test(n)) return "limits";
+    if (/\bas (the )?(role|job|position|business|team) (requires?|needs?)\b|\bas (required|needed)\b|\bany (amount|travel)\b|\bextensive(ly)?\b|\bunlimited\b|\bfrequent(ly)?\b|\bwhatever\b|\b100 ?%|\bfully\b/.test(n)) return "max";
+    return "";
+  }
+  // The option for the travel level set in Options: "as required" = the highest option offered (travelChoice: an "as the
+  // role requires" option, else the largest percentage / word), the others the option that says the same, Yes on a
+  // yes / no list (No for "no travel", and for "within the country only" when the question is about international
+  // travel). null = none says it (left for you).
+  function travelPick(texts, level, label = "") {
+    const list = (texts || []).map(String);
+    const yn = (w) => list.find((t) => new RegExp(`^${w}\\b`, "i").test(norm(t)));
+    const isYesNo = !!yn("yes") && !!yn("no") && list.filter((t) => travelOptionLevel(t) && !/^(yes|no)\b/.test(norm(t))).length === 0;
+    if (isYesNo) {
+      if (level === "no" || (level === "domestic" && /\binternational(ly)?\b|\babroad\b|\boverseas\b/.test(norm(label)))) return yn("no");
+      return yn("yes");
+    }
+    if (level === "max") return list.find((t) => travelOptionLevel(t) === "max") || travelChoice(list);
+    return list.find((t) => travelOptionLevel(t) === level) || null;
+  }
   // A total professional experience question ("years of professional / work / industry / full-time experience", not with a
   // skill or field after it); null when it isn't one. excludesInterns: it leaves internships out.
   function proYears(L) {
@@ -1374,7 +1409,7 @@
     }
     return null;
   }
-  const TRAVEL_Q = /willing to travel|able to travel|ability to travel|open to travel|comfortable (with )?travel|travel requirement|requires? (up to \d+ )?travel|percent(age)? of (your )?(time )?travel|how much travel|travel up to|travel \d+ ?%|travel for (work|business)/;
+  const TRAVEL_Q = /willing to travel|able to travel|ability to travel|open to travel|comfortable (with )?travel|travel requirement|requires? (up to \d+ )?travel|percent(age)? of (your )?(time )?travel|how much travel|travel up to|travel \d+ ?%|travel for (work|business)|\binvolves? (\w+ ){0,2}travel\b|\btravel (availability|willingness|requirements?|expectations?)\b|\b(availability|willingness) (for|to) travel\b|\btravel (is |will be )?(required|expected|needed)\b|\b(travel|traveling|travelling) (to|between) (\w+ ){0,3}(sites?|clients?|customers?|partners?|events?|conferences?)\b/;
   const RESTRICTION_Q = /non ?compete|non ?solicit|garden leave|restrictive covenant|employment restriction|restrictions? (on|that would (limit|restrict)) (your )?(ability|employment)|bound by (any|an) (agreement|contract)|agreement that (would )?(restrict|limit|prevent)/;
   // Returns: value | {value, review:true} | SKIP | ATTEST | undefined (unknown -> treat as a question)
   // ctx (optional, from the main pass): { splitAddress } = the form has separate address line / city / zip fields.
@@ -2244,7 +2279,9 @@
     // the office rules decide from the field's options. A list of places (2+ options that aren't yes / no / other)
     // is an office preference; a Yes / No question is office attendance (decided from the office it names or the
     // job location, as usual); relocation questions keep the relocation rule.
-    const forcedOffice = ctx.category === "relocation / office";
+    // A travel question the classifier put here is never an office / location one (the office rule searched a travel
+    // radio's options for "New York"): the travel rule below takes it.
+    const forcedOffice = ctx.category === "relocation / office" && !(/\btravel(ing|ling|s)?\b/.test(L) && !/relocat|commut|\boffice|onsite|on site|in person/.test(L));
     const fOpts = (ctx.options || []).map(norm).filter(Boolean);
     const optYesNo = forcedOffice && fOpts.length > 0 && fOpts.every((t) => /^(yes|no)\b/.test(t));
     const optPlaces = forcedOffice && !optYesNo && fOpts.filter((t) => !/^(yes|no|other|none|n a|not applicable|prefer not)\b/.test(t)).length >= 2;
@@ -2894,13 +2931,36 @@
       // relationship (client, partner, reseller, vendor, a prospective customer, your company) is this rule.
       (/\b(client|partner|reseller|vendor)s?\b|\bprospective\b/.test(L) || /^is your\b/.test(L)))
       return MEANT(false, "customer / partner", "the applicant is not a customer, client, partner, reseller or vendor of this company");
-    // Willing to travel (fixed answer, overrides learned answers): the highest option, Yes, or text.
-    if (TRAVEL_Q.test(L) && !/relocat|commut/.test(L) && a.travel) {
+    // Willing to travel for work (fixed answer, overrides learned answers; Options "Willing to travel for work":
+    // As required (stored "Maximum") / With some limits / Within the country only / No; blank = left for you, never
+    // Claude). A travel question is never an office / location one (an Ashby radio, "This role involves travel to partner
+    // sites ... Which best describes your availability?", was classified relocation / office and the office rule searched
+    // its options for "New York").
+    if (TRAVEL_Q.test(L) && !/relocat|commut/.test(L)) {
+      const level = travelLevel(a.travel);
+      const once = (msg) => {
+        if (!namedLogged.has("travel|" + f.label)) {
+          namedLogged.add("travel|" + f.label);
+          dbg(msg);
+        }
+      };
+      if (!level) {
+        once(`travel: "Willing to travel for work" is not set in Options, left for you (never sent to Claude): ${f.label.slice(0, 80)}`);
+        return NEEDS;
+      }
       const isText = f.type === "text" || f.type === "textarea";
-      if (a.travel === "No") return FIX(isText ? "No" : ["No", "No travel", "0%", "None"]);
-      if (isText) return FIX("Yes, up to 100%");
-      if (f.type === "checkbox") return FIX(true);
-      return FIX({ choose: travelChoice, text: "Yes, up to 100%", what: "willing to travel" });
+      if (isText) {
+        const txt = { max: "Yes, as the role requires", limits: "Yes, with some limits (such as advance notice or trip length)", domestic: "Yes, within the country only", no: "No" }[level];
+        once(`travel: ${TRAVEL_NAMES[level]} in Options -> "${txt}" (blue): ${f.label.slice(0, 80)}`);
+        return FIX(txt);
+      }
+      if (f.type === "checkbox") return FIX(level !== "no");
+      const choose = (texts) => {
+        const pick = travelPick(texts, level, f.label);
+        once(`travel: ${TRAVEL_NAMES[level]} in Options; options [${(texts || []).map((t) => String(t).slice(0, 50)).join(" | ")}] -> ${pick ? `"${pick}" (blue)` : "none says it, left for you (never sent to Claude)"}: ${f.label.slice(0, 80)}`);
+        return pick;
+      };
+      return FIX({ choose, text: level === "no" ? "No" : "Yes", what: `willing to travel (${TRAVEL_NAMES[level]})` });
     }
     // Employment restrictions / non-compete (fixed answer: none).
     if (RESTRICTION_Q.test(L) && a.restrictions === "None") {
@@ -3646,5 +3706,5 @@
     const c = compact(name);
     return (CO_ALIASES.find((g) => g.some((x) => compact(x) === c)) || []).filter((x) => compact(x) !== c);
   };
-  Object.assign(AAF, { SPONSOR_ASK, AUTH_LIMIT_Q, openEndedAsk, yesNoAsk, askedPart, CLASS_YEAR_Q, classYearChoice, STATE_ABBR, SECURITIES_Q, OPEN_PROMPT, isLinkBox, dateInFormat, gradText, graduationChoice, companyAliases, STUDENT_NOW, studentNow, ageCandidates, ageRange, ageChoice, countryAlts, SCHOOL_NOT_LISTED, rankedPreference, fieldOfStudyValue, highestEducation, HIGHEST_EDU, samePrefill, matchesValue, today, isPreferred, headingBefore, GOV_ATTEST, ATTEST, namedLogged, sameCompany, exactCompany, namedCompanies, placeLevel, namedSchoolAnswer, profileValue, experiencesByRecency, recentExperience, placeKeys, samePlace, mentionsHome, GOV_PROJECTS, GOV_KINDS_RX: GOV_KINDS.map(([, , re]) => re), travelChoice, fullAddress, TRAVEL_Q, RESTRICTION_Q, OFFICE_Q, NEEDS, inMetro, raceChoice, schoolKeyword, DEFAULT_LOCATION, DEFAULT_OFFICE_METRO });
+  Object.assign(AAF, { SPONSOR_ASK, AUTH_LIMIT_Q, openEndedAsk, yesNoAsk, askedPart, CLASS_YEAR_Q, classYearChoice, STATE_ABBR, SECURITIES_Q, OPEN_PROMPT, isLinkBox, dateInFormat, gradText, graduationChoice, companyAliases, STUDENT_NOW, studentNow, ageCandidates, ageRange, ageChoice, countryAlts, SCHOOL_NOT_LISTED, rankedPreference, fieldOfStudyValue, highestEducation, HIGHEST_EDU, samePrefill, matchesValue, today, isPreferred, headingBefore, GOV_ATTEST, ATTEST, namedLogged, sameCompany, exactCompany, namedCompanies, placeLevel, namedSchoolAnswer, profileValue, experiencesByRecency, recentExperience, placeKeys, samePlace, mentionsHome, GOV_PROJECTS, GOV_KINDS_RX: GOV_KINDS.map(([, , re]) => re), travelChoice, travelPick, travelLevel, fullAddress, TRAVEL_Q, RESTRICTION_Q, OFFICE_Q, NEEDS, inMetro, raceChoice, schoolKeyword, DEFAULT_LOCATION, DEFAULT_OFFICE_METRO });
 })();
