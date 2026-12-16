@@ -27,7 +27,9 @@ fake-data pages in `src/` by `tools/screenshots.ps1`. The package is `dist/appli
 >
 > 1. Your profile and a set of rules answer first. A rule either answers from your Options or leaves the field for you and says why.
 >
-> 2. Answers you give yourself to a skipped question (or when you submit) are saved, wait for your review in Options, and are reused later. Questions that name a company are reused only for that company.
+> 2. Answers you give yourself to a skipped question (or when you submit) are saved, in any kind of field, wait for your review in Options, and are reused later. Questions that name a company are reused only for that company.
+>
+> An older resume already attached to an application is replaced with the one in your Options, once per application.
 >
 > 3. Optional: with your own Anthropic API key, questions no rule answers are sent to Claude, and open-ended questions ("Why this company?") get a short first-person draft from your own materials, outlined for you to edit.
 >

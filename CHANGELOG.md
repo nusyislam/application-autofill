@@ -4,6 +4,8 @@ Company names in this file are fictional stand-ins for the job postings that tau
 
 ## Unreleased
 
+## 1.2.2 (2026-12-16)
+
 ### Fixed
 
 - An old resume on file was always kept on iCIMS (it logged "already uploaded (<old name>), not uploading again"). iCIMS renames uploads to a timestamp ("Resume202601050915.pdf"), so the file name can't tell whether it's yours. Now the first fill of a job (by the job id in the URL) replaces it with your resume from Options: "Replace Resume" when the upload buttons aren't showing, then your file on the upload input. Tenants differ: some upload on Next, and the section shows "C:\fakepath\<your file>" until then, which is logged "resume: chosen <your file>; iCIMS uploads it when you continue"; others upload at once and reload the frame, and the reloaded fill checks that the file on record changed, logged "replaced resume on file (<old name>) with <your file>". The replacement is remembered per job in the browser's local storage, so later fills of that job keep it ("kept ... (chosen earlier; iCIMS uploads it when you continue)" before Next, "kept (replaced by Application Autofill earlier for this job)" after); a different resume in Options replaces it once more. "Left for you" only when neither the file input nor the page shows your file. A file on record under your own file name is kept as before; with no job id in the URL it's left as is (logged). Nothing is sent anywhere.
