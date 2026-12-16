@@ -1124,3 +1124,85 @@ ashby-learn-groups :: fill 2: Why are you interested in working at Fennick? Sele
 ashby-learn-groups :: fill 2: Based on your current impression, how would you rate Fennick => = ["3 - Above average"]
 ashby-learn-groups :: fill 3: Why are you interested in working at Thornfield? Select all  => = [] mark=needs
 ashby-learn-groups :: fill 3: Based on your current impression, how would you rate Thornfi => = [] mark=needs
+ashby-self-assess :: learned: Which best describes your hands-on experience building backe => type=radio company=- pending
+ashby-self-assess :: learned: Which best describes your hands-on experience building integ => type=radio company=- pending
+ashby-self-assess :: learned count: => 2
+ashby-self-assess :: !LOG => learn: skipped (job-specific requirement, classified)
+ashby-self-assess :: note answers: learn: skipped (job-specific requirement): Are you willing to be on call => on call
+ashby-self-assess :: ai fill 1 => ["Are you willing to be on call one week per month for this role?"]
+ashby-self-assess :: ai fill 2 => ["Are you willing to be on call one week per month for this role?"]
+ashby-self-assess :: ai fill 3 => ["Are you willing to be on call one week per month for this role?"]
+ashby-self-assess :: fill 1: Which best describes your hands-on experience building backe => "" mark=needs
+ashby-self-assess :: fill 2: Which best describes your hands-on experience building backe => "I have designed, built, and maintained production systems used by real customers or internal business teams." mark=review
+ashby-self-assess :: fill 2: Which best describes your hands-on experience building integ => "I've built reusable integrations used in production across multiple teams or customers." mark=review
+ashby-self-assess :: note fill 2: self-assessment: your learned answer "I have designed => (general; the same question and an option reading exactly it), blue
+ashby-self-assess :: fill 3: Which best describes your hands-on experience building backe => "" mark=needs
+ashby-self-assess :: fill 3: Which best describes your experience building integrations o => "" mark=needs
+ashby-self-assess :: note fill 3: learned answer not used: no option reads exactly => a self-assessment is reused only with the same option
+ashby-self-assess :: fill 1: Which U.S. state would you primarily work from if hired? = => "New York" mark=review
+ashby-self-assess :: fill 1: Which U.S. state would you primarily work from if hired? (en => "New York" mark=review
+ashby-self-assess :: fill 1: Which state do you live in? => "New York" mark=review
+ashby-self-assess :: fill 1: Which state do you reside in? => "NY" mark=review
+ashby-self-assess :: fill 1: Which U.S. state would you relocate to if hired? => "" mark=needs
+ashby-self-assess :: fill 1: Which states are you authorized to work in? => "" mark=needs
+ashby-self-assess :: fill 1: This role involves travelling approximately 30-50% of the ti => "Yes" mark=review
+ashby-self-assess :: note fill 1: travel: => as required in Options; options [Yes | No] -> "Yes" (blue)
+ashby-self-assess :: fill 2: This role involves travelling approximately 30-50% of the ti => "" mark=needs
+ashby-self-assess :: note fill 2: travel: => is not set in Options, left for you (never sent to Claude)
+ashby-self-assess :: fill 3: This role involves travelling approximately 30-50% of the ti => "No" mark=review
+ashby-visa-support :: Are you legally authorized to work in the United States? = => "I am based in the US where I do not need visa support" mark=review
+ashby-visa-support :: Will you now or in the future require visa sponsorship to wo => "I am based in the US where I do not need visa support" mark=review
+ashby-visa-support :: Are you authorized to work in the United States? = => "I'm a U.S. citizen or permanent resident and don't need visa support" mark=review
+ashby-visa-support :: Are you legally authorized to work in the United States with => "" mark=needs
+ashby-visa-support :: haiku asked: => ["Are you authorized to work in the United States?"]
+ashby-visa-support :: !LOG => contradicts it; rejected, left for you: Are you legally authorized to work in the United States?
+ashby-visa-support :: !LOG => contradicts it; rejected, left for you: Will you now or in the future
+ashby-visa-support :: !LOG => FAIL [radio] Are you legally authorized to work in the United States? <-
+ashby-visa-support :: !LOG => FAIL [radio] Will you now or in the future
+ashby-learn-checkgroup :: free-text skip lines: => 0
+ashby-learn-checkgroup :: sent to background: => 1
+ashby-learn-checkgroup :: saves in the worker: => 1
+ashby-learn-checkgroup :: learned count: => 1
+ashby-learn-checkgroup :: learned: Which of the following have you worked with hands-on in prod => | Terraform or another infrastructure-as-code tool" type=checkgroup company=- pending
+ashby-learn-checkgroup :: !LOG => free-text answer
+workday-learn-groups :: learn trace q1 (business groups) => sent
+workday-learn-groups :: learn trace q2 (programming language) => sent
+workday-learn-groups :: learn trace q3 (pairs or alone) => sent
+workday-learn-groups :: learn trace q4 (version control) => sent
+workday-learn-groups :: learn trace q5 (project you are proud) => skipped (free-text answer)
+workday-learn-groups :: learn trace q6 (job alerts) => skipped (a single checkbox
+workday-learn-groups :: learn trace q7 (recent certification) => skipped (date)
+workday-learn-groups :: learn trace q8 (industries) => sent
+workday-learn-groups :: learned: Opportunities are available in our below business groups, pl => "Technology | Risk & Compliance" type=checkgroup company=thistlewood energy pending
+workday-learn-groups :: learned: Which industries have you worked in? => "Energy | Retail" type=multi company=- pending
+workday-learn-groups :: learned count => 5
+workday-learn-groups :: business groups sends => 1
+workday-learn-groups :: fill 2 (same company): Opportunities are available in our below business groups, pl => "Technology | Risk & Compliance" mark=review
+workday-learn-groups :: fill 2 (same company): Which industries have you worked in? => "Energy | Retail" mark=review
+workday-learn-groups :: fill 3 (other company): Opportunities are available in our below business groups, pl => "(none)" mark=needs
+workday-learn-groups :: fill 3 (other company): Which programming language do you use most often? => "Python" mark=review
+workday-learn-groups :: our-rule: Opportunities are available in our below business group => true
+workday-learn-groups :: our-rule: Why do you want to join us? => true
+workday-learn-groups :: our-rule: Tell us about yourself. => false
+workday-learn-groups :: our-rule: Are you a US citizen? => false
+workday-learn-groups :: our-rule: Is there anything else you would like to share with us? => false
+workday-learn-groups :: !LOG => learn: skipped (free-text answer): Opportunities are available
+greenhouse-followups :: resume after fill 1 => "TestApplicantResume.pdf"
+greenhouse-followups :: resume after fill 2 => "TestApplicantResume.pdf"
+greenhouse-followups :: !LOG => resume: no resume file input
+greenhouse-followups :: !LOG => COVER LETTER TOUCHED
+greenhouse-followups :: Home Address => "1 Test Street, Springfield, NY 10001"
+greenhouse-followups :: fill 1: If yes, please provide your Ostrander employment details (da => "N/A" mark=review
+greenhouse-followups :: fill 1: If yes, which Ostrander office were you in? => "" mark=-
+greenhouse-followups :: fill 1: If you replied yes to the question above, please provide det => "N/A" mark=review
+greenhouse-followups :: fill 1: Is the referrer aware they are being cited as a referral sou => "" mark=needs
+greenhouse-followups :: fill 1: Referrer's name => "" mark=needs
+greenhouse-followups :: fill 1: If Yes, please provide the name of the current Halvard or Wr => "" mark=needs
+greenhouse-followups :: fill 2: Referrer's name => "N/A" mark=review
+greenhouse-followups :: fill 2: If Yes, please provide the name of the current Halvard or Wr => "N/A" mark=review
+greenhouse-followups :: fill 2: Is the referrer aware they are being cited as a referral sou => "" mark=needs
+greenhouse-followups :: !LOG => [Social Media, Job Board]
+greenhouse-followups :: learned: Have you interviewed with Wrenford Capital, its affiliates o => "No" company=wrenford capital
+greenhouse-followups :: learned: If Yes, please provide the name of the current Halvard or Wr => company=wrenford capital
+greenhouse-followups :: learn trace its affiliates or any of its portfol => sent
+greenhouse-followups :: !LOG => skipped (link field)

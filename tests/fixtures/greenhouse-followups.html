@@ -1,0 +1,177 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Job Application for Analyst at Wrenford Capital</title>
+<style>
+  body { font: 14px sans-serif; }
+  .field-wrapper { margin: 10px 0; }
+</style>
+<script>
+// One embedded Greenhouse application (fictional Wrenford Capital; Halvard and Ostrander are other fictional firms; fake
+// data). Six live bugs: an outdated resume attached by Greenhouse's own autofill was kept ("no resume file input"); "Is the
+// referrer aware they are being cited as a referral source?" got the how-did-you-hear list; "... any of its portfolio
+// companies" was refused for learning as a link field; the one-line Home Address had the zip twice; "If yes ..." follow-ups
+// to a question answered No were left yellow; "If Yes, ... the current Halvard or Wrenford employee" was saved "only for
+// halvard".
+window.__logs = [];
+window.__errors = [];
+const origLog = console.log;
+console.log = (...a) => {
+  if (a[0] === "[autofill]") window.__logs.push(a.slice(1).map((x) => (typeof x === "string" ? x : x && x.nodeType ? "<" + x.tagName + ">" : JSON.stringify(x))).join(" "));
+  origLog(...a);
+};
+window.addEventListener("error", (e) => window.__errors.push("error: " + e.message + " @ " + (e.filename || "").split("/").pop() + ":" + e.lineno));
+window.addEventListener("unhandledrejection", (e) => window.__errors.push("rejection: " + (e.reason && e.reason.stack || e.reason)));
+window.AAF_TEST_URL = "https://boards.greenhouse.io/embed/job_app?for=wrenfordcapital&token=4100100";
+const STORE = {
+  profile: {
+    firstName: "Test", lastName: "Applicant", email: "test@example.com", phone: "6465550100",
+    // Line 2 holding only the zip: the live Home Address came out "<street>, <zip>, <city>, NY <zip>".
+    address1: "1 Test Street", address2: "10001", city: "Springfield", state: "New York", zip: "10001", country: "United States of America",
+    expectedGraduation: "05/2027", education: [],
+    experiences: [{ company: "Northwind", title: "Analyst Intern", current: false, startMonth: "6", startYear: "2025", endMonth: "8", endYear: "2025" }],
+    answers: { workAuth: "Yes", sponsorship: "No", restrictions: "None" },
+    eeo: {}, api: { key: "test-key", model: "stub" },
+  },
+  resumeFile: { name: "TestApplicantResume.pdf", type: "application/pdf", dataUrl: "data:application/pdf;base64,JVBERi0xLjQKJSBmYWtlIHJlc3VtZQo=" },
+  settings: { useAI: true, learn: true, threshold: 0.75 },
+  learned: [],
+};
+let onMsg = null;
+window.__bgFetch = async (url, opts) => {
+  const body = JSON.parse(opts.body);
+  const m = String(body.messages[0].content).match(/<page_data name="questions">\n([\s\S]*?)\n<\/page_data>/);
+  const qs = m ? JSON.parse(m[1]) : [];
+  const text = JSON.stringify(qs.map((q) => ({ id: q.id, category: "general" })));
+  return { ok: true, status: 200, json: async () => ({ model: "stub-haiku", stop_reason: "end_turn", content: [{ type: "text", text }] }) };
+};
+window.chrome = {
+  storage: {
+    local: {
+      get: async (keys) => {
+        const ks = typeof keys === "string" ? [keys] : Array.isArray(keys) ? keys : Object.keys(keys || {});
+        const out = {};
+        for (const k of ks) if (STORE[k] !== undefined) out[k] = JSON.parse(JSON.stringify(STORE[k]));
+        return out;
+      },
+      set: async (o) => Object.assign(STORE, JSON.parse(JSON.stringify(o))),
+    },
+    onChanged: { addListener: () => {} },
+  },
+  runtime: { id: "test-extension",
+    onMessage: { addListener: (fn) => (onMsg = fn) },
+    sendMessage: async (msg) => {
+      if (msg.type === "ASK_AI") {
+        window.__ai = (window.__ai || []).concat(msg.questions.map((q) => q.question.slice(0, 60)));
+        return { model: "stub-model", answers: msg.questions.map((q) => ({ id: q.id, answer: null, confidence: 0 })) };
+      }
+      if (msg.type === "LEARN_SAVE" || msg.type === "CLASSIFY_LEARN") return window.__bgSend(msg);
+      return {};
+    },
+  },
+};
+window.__runFill = () => new Promise((res) => onMsg({ type: "FILL" }, {}, res));
+</script>
+</head>
+<body>
+<form id="application-form" class="application--form">
+<!-- The resume section as Greenhouse shows it with a file attached (its file input removed), from the live capture with a
+     fake file name; the cover letter keeps its input. -->
+<div class="field-wrapper"><div role="group" aria-labelledby="upload-label-resume" aria-required="true" class="file-upload" data-allow-s3="false"><div id="upload-label-resume" class="label upload-label">Resume/CV<span class="required">*</span></div><div class="file-upload__wrapper" id="resume-wrap"><div class="file-upload__filename"><svg class="svg-icon" height="24" width="24"></svg><p class="body body__secondary">OldApplicantResume 1.1.pdf</p><button type="button" class="icon-button icon-button--sm" aria-label="Remove file"><svg class="svg-icon" height="20" width="20"></svg></button></div></div></div></div>
+<div class="field-wrapper"><div role="group" aria-labelledby="upload-label-cover_letter" class="file-upload"><div id="upload-label-cover_letter" class="label upload-label">Cover Letter</div><div class="file-upload__wrapper"><button type="button">Attach</button><input type="file" id="cover_letter" class="visually-hidden"></div></div></div>
+<div class="field-wrapper"><label for="home_address">Home Address<span class="required">*</span></label><input type="text" id="home_address" required></div>
+</form>
+<pre id="out"></pre>
+<script>
+// The resume widget: Remove brings back input#resume; a file set on it is shown by name with a Remove button again.
+const wrap = document.getElementById("resume-wrap");
+const showFile = (name) => {
+  wrap.innerHTML = `<div class="file-upload__filename"><svg class="svg-icon" height="24" width="24"></svg><p class="body body__secondary">${name}</p><button type="button" class="icon-button icon-button--sm" aria-label="Remove file"><svg class="svg-icon" height="20" width="20"></svg></button></div>`;
+  wrap.querySelector("button").addEventListener("click", () => setTimeout(showInput, 150));
+};
+const showInput = () => {
+  wrap.innerHTML = `<button type="button">Attach</button><input type="file" id="resume" class="visually-hidden">`;
+  wrap.querySelector("input").addEventListener("change", (e) => { const f = e.target.files[0]; if (f) setTimeout(() => showFile(f.name), 200); });
+};
+wrap.querySelector("button").addEventListener("click", () => setTimeout(showInput, 150));
+document.getElementById("cover_letter").addEventListener("change", () => (window.__coverTouched = true));
+
+// [id, label, kind, options, required]
+const Q = [
+  ["emp", "Have you ever worked for Ostrander?", "radio", ["Yes", "No"], true],                       // named employer: No
+  ["empd", "If yes, please provide your Ostrander employment details (dates, office, role).", "text", null, true], // -> N/A
+  ["empo", "If yes, which Ostrander office were you in?", "text", null, false],                       // optional -> blank
+  ["nc", "Are you bound by a non-compete agreement?", "radio", ["Yes", "No"], true],                  // restrictions: No
+  ["ncd", "If you replied yes to the question above, please provide details of non-compete or non-solicitation agreements.", "textarea", null, true], // -> N/A
+  ["ref", "Were you referred by a current Wrenford Capital employee?", "select", ["Select...", "Yes", "No"], true], // no rule: yellow until you answer
+  ["refaware", "Is the referrer aware they are being cited as a referral source?", "select", ["Select...", "Yes", "No"], true], // never how-did-you-hear
+  ["refname", "Referrer's name", "text", null, true],                                                 // after a No: N/A
+  ["iv", "Have you interviewed with Wrenford Capital, its affiliates or any of its portfolio companies in the last two years?", "radio", ["Yes", "No"], true], // learnable, not a link field
+  ["rel", "Do you have any relatives currently employed by Halvard or Wrenford Capital?", "radio", ["Yes", "No"], true], // relationships: yellow
+  ["reln", "If Yes, please provide the name of the current Halvard or Wrenford employee and your relationship.", "text", null, true], // parent unanswered: yellow; after No: N/A
+  ["port", "Portfolio URL", "text", null, false],                                                     // still a link box
+];
+const form = document.getElementById("application-form");
+for (const [id, label, kind, opts, req] of Q) {
+  const w = document.createElement(kind === "radio" ? "fieldset" : "div");
+  w.className = "field-wrapper"; w.dataset.q = id;
+  const star = req ? '<span class="required">*</span>' : "";
+  if (kind === "radio") w.innerHTML = `<legend>${label}${star}</legend>` + opts.map((o) => `<label><input type="radio" name="${id}" value="${o}"${req ? " required" : ""}> ${o}</label>`).join(" ");
+  else if (kind === "select") w.innerHTML = `<label for="${id}">${label}${star}</label><select id="${id}"${req ? " required" : ""}>${opts.map((o) => `<option value="${o === "Select..." ? "" : o}">${o}</option>`).join("")}</select>`;
+  else w.innerHTML = `<label for="${id}">${label}${star}</label>` + (kind === "textarea" ? `<textarea id="${id}"${req ? " required" : ""}></textarea>` : `<input type="text" id="${id}"${req ? " required" : ""}>`);
+  form.appendChild(w);
+}
+</script>
+<!--SCRIPTS-->
+<!--BACKGROUND-->
+<script>
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const val = (w) => {
+  const r = w.querySelector("input[type=radio]"); if (r) return w.querySelector("input:checked")?.value || "";
+  const s = w.querySelector("select"); if (s) return s.value;
+  return (w.querySelector("input, textarea") || {}).value || "";
+};
+const mark = (w) => { const m = w.closest("[data-wdaf]") || w.querySelector("[data-wdaf]"); return (m && m.dataset.wdaf) || "-"; };
+const fields = (tag) => [...document.querySelectorAll("[data-q]")].map((w) => tag + (w.querySelector("legend, label").textContent.replace(/\*$/, "").trim().slice(0, 60)) + " = " + JSON.stringify(val(w)) + " mark=" + mark(w));
+const resumeShown = (tag) => tag + JSON.stringify(document.getElementById("resume-wrap").innerText.trim() || "(input)") + (window.__coverTouched ? " COVER LETTER TOUCHED" : "");
+setTimeout(async () => {
+  const out = [];
+  let stats1, stats2;
+  try { stats1 = await window.__runFill(); } catch (e) { window.__errors.push("run 1: " + e.stack); }
+  out.push(resumeShown("FIELD resume after fill 1: "), "FIELD Home Address = " + JSON.stringify(document.getElementById("home_address").value));
+  out.push(...fields("FIELD fill 1: "));
+  const logs1 = window.__logs.splice(0);
+  await sleep(300);
+  // You answer: not referred, the interview question No, the relatives question No, and type N/A under it.
+  window.AAF_TEST_TRUSTED_EVENTS = true;
+  const sel = document.getElementById("ref"); sel.value = "No"; sel.dispatchEvent(new Event("change", { bubbles: true }));
+  await sleep(400);
+  document.querySelector("input[name=iv][value=No]").click(); await sleep(500);
+  document.querySelector("input[name=rel][value=No]").click(); await sleep(500);
+  const reln = document.getElementById("reln"); reln.value = "N/A"; reln.dispatchEvent(new Event("input", { bubbles: true })); reln.dispatchEvent(new Event("change", { bubbles: true }));
+  await sleep(1500);
+  const logs2 = window.__logs.splice(0);
+  for (const x of STORE.learned) out.push("FIELD learned: " + x.q.slice(0, 60) + " = " + JSON.stringify(x.a) + " company=" + (x.company || "-"));
+  for (const k of ["its affiliates or any of its portfol", "Halvard or Wrenford employee", "referral source"]) {
+    const l = logs2.filter((x) => /^learn: /.test(x) && x.includes(k));
+    out.push("FIELD learn trace " + k + ": " + (l.find((x) => / sent to background /.test(x)) ? "sent" : (l[0] || "NONE").replace(/:\s[^:]*$/, "")));
+  }
+  // A second fill on the same form (your answers kept; the employee-name box cleared): follow-ups to your No's.
+  reln.value = "";
+  document.querySelectorAll("[data-wdaf]").forEach((c) => delete c.dataset.wdaf);
+  window.AAF_TEST_TRUSTED_EVENTS = false;
+  try { stats2 = await window.__runFill(); } catch (e) { window.__errors.push("run 2: " + e.stack); }
+  out.push(resumeShown("FIELD resume after fill 2: "));
+  out.push(...fields("FIELD fill 2: "));
+  document.getElementById("out").textContent = "@@BEGIN\n" + [
+    "STATS fill 1 " + JSON.stringify(stats1), "STATS fill 2 " + JSON.stringify(stats2), "AI " + JSON.stringify(window.__ai || []),
+    ...window.__errors.map((e) => "ERR " + e),
+    ...logs1.map((l) => "LOG fill 1: " + l), ...logs2.map((l) => "LOG answers: " + l), ...window.__logs.map((l) => "LOG fill 2: " + l),
+    ...(window.__bgLogs || []).map((l) => "BGLOG " + l),
+    ...out,
+  ].join("\n") + "\n@@END";
+}, 500);
+</script>
+</body>
+</html>

@@ -1,0 +1,164 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Software Engineer at Kettleby</title>
+<script>
+window.__logs = [];
+window.__errors = [];
+const origLog = console.log;
+console.log = (...a) => {
+  if (a[0] === "[autofill]") window.__logs.push(a.slice(1).map((x) => (typeof x === "string" ? x : x && x.nodeType ? "<" + x.tagName + ">" : JSON.stringify(x))).join(" "));
+  origLog(...a);
+};
+window.addEventListener("error", (e) => window.__errors.push("error: " + e.message + " @ " + (e.filename || "").split("/").pop() + ":" + e.lineno));
+window.addEventListener("unhandledrejection", (e) => window.__errors.push("rejection: " + (e.reason && e.reason.stack || e.reason)));
+window.AAF_TEST_URL = "https://jobs.ashbyhq.com/kettleby/00000000-0000-4000-8000-000000000011/application";
+const STORE = {
+  profile: {
+    firstName: "Test", lastName: "Applicant", email: "test@example.com", phone: "6465550100",
+    experiences: [{ company: "Northwind", title: "Engineering Intern", startMonth: "06", startYear: "2026", endMonth: "08", endYear: "2026" }],
+    education: [{ school: "Lakeview University", degreeOptions: "Bachelor of Engineering", field: "Computer Engineering", endYear: "2027" }],
+    expectedGraduation: "05/2027",
+    country: "United States of America", city: "Springfield", state: "New York", zip: "10001",
+    answers: { workAuth: "Yes", sponsorship: "No", over18: "Yes", citizen: "Yes", usPerson: "Yes", relocate: "Yes", travel: "Maximum" },
+    eeo: {}, applicationLocation: { search: "New York", matches: "New York, NY" }, api: { key: "test-key", model: "stub" },
+  },
+  settings: { useAI: true, learn: true, drafts: true, threshold: 0.75 },
+  learned: [],
+};
+let onMsg = null;
+// The learning classifier (Claude's HTTP call is the only stub on the background side) calls every question "job-specific
+// requirement", as Haiku did for the two self-assessments on the live page.
+window.__classifyCalls = [];
+window.__bgFetch = async (url, opts) => {
+  const body = JSON.parse(opts.body);
+  const m = String(body.messages[0].content).match(/<page_data name="questions">\n([\s\S]*?)\n<\/page_data>/);
+  const qs = m ? JSON.parse(m[1]) : [];
+  window.__classifyCalls.push(qs.map((q) => q.question.slice(0, 50)));
+  const text = JSON.stringify(qs.map((q) => ({ id: q.id, category: "job-specific requirement" })));
+  return { ok: true, status: 200, json: async () => ({ model: "stub-haiku", stop_reason: "end_turn", content: [{ type: "text", text }] }) };
+};
+window.chrome = {
+  storage: {
+    local: {
+      get: async (keys) => {
+        const ks = typeof keys === "string" ? [keys] : Array.isArray(keys) ? keys : Object.keys(keys || {});
+        const out = {};
+        for (const k of ks) if (STORE[k] !== undefined) out[k] = JSON.parse(JSON.stringify(STORE[k]));
+        return out;
+      },
+      set: async (o) => Object.assign(STORE, JSON.parse(JSON.stringify(o))),
+    },
+    onChanged: { addListener: () => {} },
+  },
+  runtime: {
+    id: "test-extension",
+    onMessage: { addListener: (fn) => (onMsg = fn) },
+    sendMessage: async (msg) => {
+      if (msg.type === "ASK_AI") {
+        window.__ai = (window.__ai || []).concat(msg.questions.map((q) => q.question.slice(0, 70)));
+        return { model: "stub-model", answers: msg.questions.map((q) => ({ id: q.id, answer: null, confidence: 0 })) };
+      }
+      if (msg.type === "CLASSIFY_ASK") { window.__classes = (window.__classes || []).concat(msg.questions.map((q) => q.question.slice(0, 50))); return { model: "stub-haiku", categories: msg.questions.map((q) => ({ id: q.id, category: "other" })) }; }
+      if (msg.type === "DRAFT") return { model: "stub-draft", included: {}, answers: msg.questions.map((q) => ({ id: q.id, answer: null, reason: "stub" })) };
+      if (msg.type === "LEARN_SAVE" || msg.type === "CLASSIFY_LEARN") return window.__bgSend(msg);
+      if (msg.type === "MAP_MEANING") return { model: "stub-haiku", choice: null };
+      return {};
+    },
+  },
+};
+window.__runFill = () => new Promise((res) => onMsg({ type: "FILL" }, {}, res));
+</script>
+</head>
+<body>
+<!-- Self-assessments, the state you'd work from, and travel (Ashby, live; fictional Kettleby / Brindlewood / Sallowmere,
+     options reconstructed in the reported wording). The live run: "Which best describes your hands-on experience building
+     backend or full-stack software?" and "... integrations, connectors, nodes, plugins, or SDKs?" were sent to the
+     background and dropped there, "learn: skipped (job-specific requirement, classified)"; "Which U.S. state would you
+     primarily work from if hired?" was left for you. Fill 1 (Kettleby; travel "As required"), you pick both self-assessments
+     and answer the on-call question (the job's own condition: never learned), approve them; fill 2 (Brindlewood: the same
+     questions and options, one apostrophe straight instead of curly; travel blank): reused, blue; fill 3 (Sallowmere: the
+     backend options reworded and the integrations question reworded; travel "No"): not reused, yellow. -->
+<h1>Software Engineer</h1>
+<div class="ashby-application-form-container">
+<div class="ashby-application-form-section-container">
+  <div class="ashby-application-form-field-entry" data-field-path="_systemfield_name"><label class="ashby-application-form-question-title" for="_systemfield_name">Name</label><input class="ashby-application-form-input-text" id="_systemfield_name" name="_systemfield_name" type="text"></div>
+  <div data-field-path="11111111-aaaa-4bbb-8ccc-000000000101"><fieldset class="ashby-application-form-input-radio-group"><label class="ashby-application-form-question-title _required_x" for="11111111-aaaa-4bbb-8ccc-000000000101">Which best describes your hands-on experience building backend or full-stack software?</label><div class="_option_1258i_34 ashby-application-form-input-radio-group-option"><span class="_container_132c8_28"><input type="radio" id="entry_11111111-aaaa-4bbb-8ccc-000000000101-0" name="entry_11111111-aaaa-4bbb-8ccc-000000000101" class="ashby-application-form-input-radio-group-option-radio"></span><label for="entry_11111111-aaaa-4bbb-8ccc-000000000101-0" class="ashby-application-form-input-radio-group-option-label">I have not built backend or full-stack software outside of coursework.</label></div><div class="_option_1258i_34 ashby-application-form-input-radio-group-option"><span class="_container_132c8_28"><input type="radio" id="entry_11111111-aaaa-4bbb-8ccc-000000000101-1" name="entry_11111111-aaaa-4bbb-8ccc-000000000101" class="ashby-application-form-input-radio-group-option-radio"></span><label for="entry_11111111-aaaa-4bbb-8ccc-000000000101-1" class="ashby-application-form-input-radio-group-option-label">I have built backend or full-stack projects on my own or in school.</label></div><div class="_option_1258i_34 ashby-application-form-input-radio-group-option"><span class="_container_132c8_28"><input type="radio" id="entry_11111111-aaaa-4bbb-8ccc-000000000101-2" name="entry_11111111-aaaa-4bbb-8ccc-000000000101" class="ashby-application-form-input-radio-group-option-radio"></span><label for="entry_11111111-aaaa-4bbb-8ccc-000000000101-2" class="ashby-application-form-input-radio-group-option-label">I have designed, built, and maintained production systems used by real customers or internal business teams.</label></div><div class="_option_1258i_34 ashby-application-form-input-radio-group-option"><span class="_container_132c8_28"><input type="radio" id="entry_11111111-aaaa-4bbb-8ccc-000000000101-3" name="entry_11111111-aaaa-4bbb-8ccc-000000000101" class="ashby-application-form-input-radio-group-option-radio"></span><label for="entry_11111111-aaaa-4bbb-8ccc-000000000101-3" class="ashby-application-form-input-radio-group-option-label">I have led the design of production systems across several teams.</label></div></fieldset></div>
+  <div data-field-path="11111111-aaaa-4bbb-8ccc-000000000102"><fieldset class="ashby-application-form-input-radio-group"><label class="ashby-application-form-question-title _required_x" for="11111111-aaaa-4bbb-8ccc-000000000102">Which best describes your hands-on experience building integrations, connectors, nodes, plugins, or SDKs?</label><div class="_option_1258i_34 ashby-application-form-input-radio-group-option"><span class="_container_132c8_28"><input type="radio" id="entry_11111111-aaaa-4bbb-8ccc-000000000102-0" name="entry_11111111-aaaa-4bbb-8ccc-000000000102" class="ashby-application-form-input-radio-group-option-radio"></span><label for="entry_11111111-aaaa-4bbb-8ccc-000000000102-0" class="ashby-application-form-input-radio-group-option-label">I haven’t built integrations or SDKs.</label></div><div class="_option_1258i_34 ashby-application-form-input-radio-group-option"><span class="_container_132c8_28"><input type="radio" id="entry_11111111-aaaa-4bbb-8ccc-000000000102-1" name="entry_11111111-aaaa-4bbb-8ccc-000000000102" class="ashby-application-form-input-radio-group-option-radio"></span><label for="entry_11111111-aaaa-4bbb-8ccc-000000000102-1" class="ashby-application-form-input-radio-group-option-label">I’ve built an integration or plugin for a personal or school project.</label></div><div class="_option_1258i_34 ashby-application-form-input-radio-group-option"><span class="_container_132c8_28"><input type="radio" id="entry_11111111-aaaa-4bbb-8ccc-000000000102-2" name="entry_11111111-aaaa-4bbb-8ccc-000000000102" class="ashby-application-form-input-radio-group-option-radio"></span><label for="entry_11111111-aaaa-4bbb-8ccc-000000000102-2" class="ashby-application-form-input-radio-group-option-label">I’ve built reusable integrations used in production across multiple teams or customers.</label></div><div class="_option_1258i_34 ashby-application-form-input-radio-group-option"><span class="_container_132c8_28"><input type="radio" id="entry_11111111-aaaa-4bbb-8ccc-000000000102-3" name="entry_11111111-aaaa-4bbb-8ccc-000000000102" class="ashby-application-form-input-radio-group-option-radio"></span><label for="entry_11111111-aaaa-4bbb-8ccc-000000000102-3" class="ashby-application-form-input-radio-group-option-label">I’ve maintained a public SDK used by outside developers.</label></div></fieldset></div>
+  <div data-field-path="11111111-aaaa-4bbb-8ccc-000000000103"><fieldset class="ashby-application-form-input-radio-group"><label class="ashby-application-form-question-title _required_x" for="11111111-aaaa-4bbb-8ccc-000000000103">Are you willing to be on call one week per month for this role?</label><div class="_option_1258i_34 ashby-application-form-input-radio-group-option"><span class="_container_132c8_28"><input type="radio" id="entry_11111111-aaaa-4bbb-8ccc-000000000103-0" name="entry_11111111-aaaa-4bbb-8ccc-000000000103" class="ashby-application-form-input-radio-group-option-radio"></span><label for="entry_11111111-aaaa-4bbb-8ccc-000000000103-0" class="ashby-application-form-input-radio-group-option-label">Yes</label></div><div class="_option_1258i_34 ashby-application-form-input-radio-group-option"><span class="_container_132c8_28"><input type="radio" id="entry_11111111-aaaa-4bbb-8ccc-000000000103-1" name="entry_11111111-aaaa-4bbb-8ccc-000000000103" class="ashby-application-form-input-radio-group-option-radio"></span><label for="entry_11111111-aaaa-4bbb-8ccc-000000000103-1" class="ashby-application-form-input-radio-group-option-label">No</label></div></fieldset></div>
+  <div class="ashby-application-form-field-entry" data-field-path="sel4"><label class="ashby-application-form-question-title" for="sel4">Which U.S. state would you primarily work from if hired?</label><select id="sel4" name="sel4"><option value="">Select...</option><option>California</option><option>New Jersey</option><option>New York</option><option>Texas</option><option>Washington</option></select></div>
+  <div class="ashby-application-form-field-entry" data-field-path="txt5"><label class="ashby-application-form-question-title" for="txt5">Which U.S. state would you primarily work from if hired? (enter the state)</label><input class="ashby-application-form-input-text" id="txt5" name="txt5" type="text"></div>
+  <div class="ashby-application-form-field-entry" data-field-path="txt6"><label class="ashby-application-form-question-title" for="txt6">Which state do you live in?</label><input class="ashby-application-form-input-text" id="txt6" name="txt6" type="text"></div>
+  <div data-field-path="11111111-aaaa-4bbb-8ccc-000000000107"><fieldset class="ashby-application-form-input-radio-group"><label class="ashby-application-form-question-title _required_x" for="11111111-aaaa-4bbb-8ccc-000000000107">Which state do you reside in?</label><div class="_option_1258i_34 ashby-application-form-input-radio-group-option"><span class="_container_132c8_28"><input type="radio" id="entry_11111111-aaaa-4bbb-8ccc-000000000107-0" name="entry_11111111-aaaa-4bbb-8ccc-000000000107" class="ashby-application-form-input-radio-group-option-radio"></span><label for="entry_11111111-aaaa-4bbb-8ccc-000000000107-0" class="ashby-application-form-input-radio-group-option-label">CA</label></div><div class="_option_1258i_34 ashby-application-form-input-radio-group-option"><span class="_container_132c8_28"><input type="radio" id="entry_11111111-aaaa-4bbb-8ccc-000000000107-1" name="entry_11111111-aaaa-4bbb-8ccc-000000000107" class="ashby-application-form-input-radio-group-option-radio"></span><label for="entry_11111111-aaaa-4bbb-8ccc-000000000107-1" class="ashby-application-form-input-radio-group-option-label">NJ</label></div><div class="_option_1258i_34 ashby-application-form-input-radio-group-option"><span class="_container_132c8_28"><input type="radio" id="entry_11111111-aaaa-4bbb-8ccc-000000000107-2" name="entry_11111111-aaaa-4bbb-8ccc-000000000107" class="ashby-application-form-input-radio-group-option-radio"></span><label for="entry_11111111-aaaa-4bbb-8ccc-000000000107-2" class="ashby-application-form-input-radio-group-option-label">NY</label></div><div class="_option_1258i_34 ashby-application-form-input-radio-group-option"><span class="_container_132c8_28"><input type="radio" id="entry_11111111-aaaa-4bbb-8ccc-000000000107-3" name="entry_11111111-aaaa-4bbb-8ccc-000000000107" class="ashby-application-form-input-radio-group-option-radio"></span><label for="entry_11111111-aaaa-4bbb-8ccc-000000000107-3" class="ashby-application-form-input-radio-group-option-label">TX</label></div></fieldset></div>
+  <div class="ashby-application-form-field-entry" data-field-path="sel8"><label class="ashby-application-form-question-title" for="sel8">Which U.S. state would you relocate to if hired?</label><select id="sel8" name="sel8"><option value="">Select...</option><option>California</option><option>New Jersey</option><option>New York</option><option>Texas</option></select></div>
+  <div data-field-path="11111111-aaaa-4bbb-8ccc-000000000109"><fieldset class="ashby-application-form-input-radio-group"><label class="ashby-application-form-question-title _required_x" for="11111111-aaaa-4bbb-8ccc-000000000109">Which states are you authorized to work in?</label><div class="_option_1258i_34 ashby-application-form-input-radio-group-option"><span class="_container_132c8_28"><input type="radio" id="entry_11111111-aaaa-4bbb-8ccc-000000000109-0" name="entry_11111111-aaaa-4bbb-8ccc-000000000109" class="ashby-application-form-input-radio-group-option-radio"></span><label for="entry_11111111-aaaa-4bbb-8ccc-000000000109-0" class="ashby-application-form-input-radio-group-option-label">All U.S. states</label></div><div class="_option_1258i_34 ashby-application-form-input-radio-group-option"><span class="_container_132c8_28"><input type="radio" id="entry_11111111-aaaa-4bbb-8ccc-000000000109-1" name="entry_11111111-aaaa-4bbb-8ccc-000000000109" class="ashby-application-form-input-radio-group-option-radio"></span><label for="entry_11111111-aaaa-4bbb-8ccc-000000000109-1" class="ashby-application-form-input-radio-group-option-label">Only some states</label></div></fieldset></div>
+  <div data-field-path="11111111-aaaa-4bbb-8ccc-000000000110"><fieldset class="ashby-application-form-input-radio-group"><label class="ashby-application-form-question-title _required_x" for="11111111-aaaa-4bbb-8ccc-000000000110">This role involves travelling approximately 30-50% of the time, primarily across the Northeast region. Are you comfortable with this level of travel?</label><div class="_option_1258i_34 ashby-application-form-input-radio-group-option"><span class="_container_132c8_28"><input type="radio" id="entry_11111111-aaaa-4bbb-8ccc-000000000110-0" name="entry_11111111-aaaa-4bbb-8ccc-000000000110" class="ashby-application-form-input-radio-group-option-radio"></span><label for="entry_11111111-aaaa-4bbb-8ccc-000000000110-0" class="ashby-application-form-input-radio-group-option-label">Yes</label></div><div class="_option_1258i_34 ashby-application-form-input-radio-group-option"><span class="_container_132c8_28"><input type="radio" id="entry_11111111-aaaa-4bbb-8ccc-000000000110-1" name="entry_11111111-aaaa-4bbb-8ccc-000000000110" class="ashby-application-form-input-radio-group-option-radio"></span><label for="entry_11111111-aaaa-4bbb-8ccc-000000000110-1" class="ashby-application-form-input-radio-group-option-label">No</label></div></fieldset></div>
+</div>
+</div>
+<button id="submit" type="submit">Submit Application</button>
+<pre id="out"></pre>
+<!--SCRIPTS-->
+<!--BACKGROUND-->
+<script>
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const fields = (tag) => [...document.querySelectorAll("[data-field-path]")].map((e) => {
+  const lab = e.querySelector("label.ashby-application-form-question-title").textContent.trim();
+  const sel = e.querySelector("select"), inp = e.querySelector("input[type=text]");
+  const v = sel ? (sel.value ? sel.selectedOptions[0].textContent : "") : inp ? inp.value : [...e.querySelectorAll("input:checked")].map((i) => i.closest("div").querySelector("label").textContent).join(" | ");
+  return tag + lab.slice(0, 60) + " = " + JSON.stringify(v) + " mark=" + (e.dataset.wdaf || e.querySelector("[data-wdaf]")?.dataset.wdaf || "-");
+});
+const learnedLines = (tag) => (STORE.learned || []).map((x) => tag + x.q.slice(0, 60) + " = " + JSON.stringify(x.a) + " type=" + x.type + " company=" + (x.company || "-") + (x.pending ? " pending" : " approved"));
+const entry = (q) => [...document.querySelectorAll("[data-field-path]")].find((e) => e.querySelector("label").textContent.startsWith(q));
+const pick = (q, text) => [...entry(q).querySelectorAll("label")].find((l) => l.textContent === text).click();
+const reset = () => {
+  document.querySelectorAll("fieldset input").forEach((x) => { if (x.checked) { x.checked = false; x.dispatchEvent(new Event("change", { bubbles: true })); } });
+  document.querySelectorAll("select").forEach((s) => (s.value = ""));
+  document.querySelectorAll("input[type=text]").forEach((s) => (s.value = ""));
+  document.querySelectorAll("[data-wdaf]").forEach((c) => delete c.dataset.wdaf);
+};
+const relabel = (from, to) => { const l = [...document.querySelectorAll("label")].find((x) => x.textContent === from); l.textContent = to; };
+const tag = (n, logs) => [...logs.map((l) => "LOG " + n + ": " + l), ...logs.filter((l) => /^learn: skipped|^learned answer not used|^self-assessment:|^travel:/.test(l)).map((l) => "FIELD note " + n + ": " + l)];
+setTimeout(async () => {
+  const out = [];
+  let stats;
+  try { stats = await window.__runFill(); } catch (e) { window.__errors.push("run 1: " + e.stack); }
+  out.push("STATS fill 1 " + JSON.stringify(stats), "FIELD ai fill 1 " + JSON.stringify(window.__ai || []), ...tag("fill 1", window.__logs.splice(0)), ...fields("FIELD fill 1: "));
+  await sleep(500);
+  window.AAF_TEST_TRUSTED_EVENTS = true; // a test page's clicks count as yours
+  try {
+    pick("Which best describes your hands-on experience building backend or full-stack software?", "I have designed, built, and maintained production systems used by real customers or internal business teams."); await sleep(400);
+    pick("Which best describes your hands-on experience building integrations, connectors, nodes, plugins, or SDKs?", "I’ve built reusable integrations used in production across multiple teams or customers."); await sleep(400);
+    pick("Are you willing to be on call", "Yes"); await sleep(400);
+  } catch (e) { window.__errors.push("act: " + e.stack); }
+  await sleep(2000);
+  out.push(...tag("answers", window.__logs.splice(0)), ...learnedLines("FIELD learned: "), "FIELD learned count: " + (STORE.learned || []).length);
+  for (const x of STORE.learned || []) delete x.pending; // approved in Options
+  window.AAF_TEST_TRUSTED_EVENTS = false;
+  // Brindlewood: the same questions and options (one apostrophe straight); travel not set in Options.
+  reset();
+  document.title = "Software Engineer at Brindlewood";
+  window.AAF_TEST_URL = "https://jobs.ashbyhq.com/brindlewood/00000000-0000-4000-8000-000000000012/application";
+  relabel("I’ve built reusable integrations used in production across multiple teams or customers.", "I've built reusable integrations used in production across multiple teams or customers.");
+  STORE.profile.answers.travel = "";
+  window.__ai = [];
+  try { stats = await window.__runFill(); } catch (e) { window.__errors.push("run 2: " + e.stack); }
+  out.push("STATS fill 2 " + JSON.stringify(stats), "FIELD ai fill 2 " + JSON.stringify(window.__ai || []), ...tag("fill 2", window.__logs.splice(0)), ...fields("FIELD fill 2: "));
+  // Sallowmere: the backend options reworded, the integrations question reworded; travel "No".
+  reset();
+  document.title = "Software Engineer at Sallowmere";
+  window.AAF_TEST_URL = "https://jobs.ashbyhq.com/sallowmere/00000000-0000-4000-8000-000000000013/application";
+  relabel("I have designed, built, and maintained production systems used by real customers or internal business teams.", "I have built and run production systems that real customers use.");
+  relabel("Which best describes your hands-on experience building integrations, connectors, nodes, plugins, or SDKs?", "Which best describes your experience building integrations or SDKs?");
+  STORE.profile.answers.travel = "No";
+  window.__ai = [];
+  try { stats = await window.__runFill(); } catch (e) { window.__errors.push("run 3: " + e.stack); }
+  out.push("STATS fill 3 " + JSON.stringify(stats), "FIELD ai fill 3 " + JSON.stringify(window.__ai || []), ...tag("fill 3", window.__logs.splice(0)), ...fields("FIELD fill 3: "));
+  document.getElementById("out").textContent = "@@BEGIN\n" + [
+    "CLASSIFY_LEARN " + JSON.stringify(window.__classifyCalls),
+    ...window.__errors.map((e) => "ERR " + e), ...out, ...(window.__bgLogs || []).map((l) => "BGLOG " + l),
+  ].join("\n") + "\n@@END";
+}, 500);
+</script>
+</body>
+</html>

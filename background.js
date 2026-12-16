@@ -859,7 +859,7 @@ const CLASSIFY_SYSTEM = `You sort job application questions into categories. For
 ${RULES.CLASSIFY_CATEGORIES.map((c) => `- ${c}`).join("\n")}
 - general (anything else)
 
-Meanings: availability = start dates, when the candidate can begin / join, notice before starting, cohorts or start terms; recruiting status = deadlines, timelines, other offers or interviews, time-sensitive situations, whether the candidate was referred for this job; relationships (relatives, close relationships, being a relative or a referral of an employee, official or client) = general; compensation = pay, salary, rates; location / attendance = onsite / hybrid / remote / relocation / commuting; job-specific requirement = whether the candidate meets this posting's requirements; years of experience = how many years; education status = current degree progress, graduation dates, highest education; attestation = statements to certify or agree to; consent = permission to be contacted; source = how they heard about the job; sensitive = passwords, ID numbers, dates of birth, bank details; EEO / self-identification = gender, race, veteran, disability, orientation, age; search filter = a bare filter label like "Category"; file upload = attach a file; notice period = notice owed to a current employer; fixed answer: travel = willingness to travel; fixed answer: non-compete = non-compete or restrictive agreements.
+Meanings: availability = start dates, when the candidate can begin / join, notice before starting, cohorts or start terms; recruiting status = deadlines, timelines, other offers or interviews, time-sensitive situations, whether the candidate was referred for this job; relationships (relatives, close relationships, being a relative or a referral of an employee, official or client) = general; compensation = pay, salary, rates; location / attendance = onsite / hybrid / remote / relocation / commuting; job-specific requirement = this job's own conditions (on-call, shifts, physical requirements, being willing to do something for this role, having what this position requires); a question asking the candidate to describe or rate their own experience, skill level or background = general; years of experience = how many years; education status = current degree progress, graduation dates, highest education; attestation = statements to certify or agree to; consent = permission to be contacted; source = how they heard about the job; sensitive = passwords, ID numbers, dates of birth, bank details; EEO / self-identification = gender, race, veteran, disability, orientation, age; search filter = a bare filter label like "Category"; file upload = attach a file; notice period = notice owed to a current employer; fixed answer: travel = willingness to travel; fixed answer: non-compete = non-compete or restrictive agreements.
 
 Respond with ONLY a JSON array, no other text:
 [{"id": <number>, "category": "<name>"}]` + PAGE_DATA_RULE;
@@ -911,7 +911,11 @@ function queueLearnSave(entries, via = "") {
 // Since 1.2.1 the classifier never vetoes a relationships question, with or without a company (Fernmoor Bank, Workday: Haiku
 // called a client official's referral "previous employment"); one without a company isn't saved (below), never as general.
 const isRelQ = (x) => RULES.RELATIONSHIP_Q.test(RULES.norm(x.q));
-const classifierMayVeto = (x) => !isRelQ(x);
+// A multiple-choice self-assessment of your own experience / skill level / background (shared/learnrules.js selfAssess;
+// Ashby, live: "Which best describes your hands-on experience building integrations ...?" was dropped as "job-specific
+// requirement, classified") describes you, not the job: the classifier can't veto it either.
+const isSelfAssess = (x) => !!RULES.selfAssess?.(x.q, x.type);
+const classifierMayVeto = (x) => !isRelQ(x) && !isSelfAssess(x);
 async function saveLearned(entries, via = "") {
   entries = entries.filter((x) => x && String(x.q || "").trim() && String(x.a || "").trim());
   if (!entries.length) return { saved: [], dropped: [] };
@@ -934,7 +938,7 @@ async function saveLearned(entries, via = "") {
       console.log(`[autofill] learn not saved: ${String(x.q).slice(0, 100)} (a relationships question with no company to keep it for; never saved as a general answer)${at}`);
       continue;
     }
-    if (kind && kind !== "general") console.log(`[autofill] learn: classified "${kind}", but a relationships question for ${x.company} is yours to answer: saved anyway: ${String(x.q).slice(0, 100)}`);
+    if (kind && kind !== "general") console.log(`[autofill] learn: classified "${kind}", but ${isSelfAssess(x) ? "a self-assessment of your own experience describes you, not the job" : `a relationships question for ${x.company} is yours to answer`}: saved anyway: ${String(x.q).slice(0, 100)}`);
     // The pattern checks once more, with the entry's company (free text is allowed only for one company).
     const cat = RULES.blockedCategory(x.q, x.type, x.a, x.company);
     if (cat) {
@@ -946,6 +950,8 @@ async function saveLearned(entries, via = "") {
     const i = learned.findIndex((y) => RULES.norm(y.q) === n && (y.company || "") === (x.company || ""));
     const same = i >= 0 && learned[i].a === x.a && !learned[i].pending;
     const entry = { q: x.q, a: x.a, type: x.type, updated: Date.now(), ...(kind ? { classified: kind } : {}), ...(x.company ? { company: x.company } : {}), ...(same || settings.learnNoReview ? {} : { pending: true }) };
+    // One entry per question and scope: a later save (a checkbox group's final set) replaces it, never a second entry.
+    if (i >= 0 && learned[i].pending && entry.pending && learned[i].a !== x.a) console.log(`[autofill] learn: replaced the pending answer ${JSON.stringify(String(learned[i].a).slice(0, 60))} for ${String(x.q).slice(0, 80)}${at}`);
     if (i >= 0) learned[i] = entry;
     else learned.push(entry);
     saved.push(x.q);

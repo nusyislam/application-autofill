@@ -496,7 +496,7 @@
         const LRW = globalThis.AAF_LEARN_RULES;
         const why = (x) => {
           const scope = x.company || LRW?.backfillScope(x)?.company;
-          return AAF.learnBlock(x.q, x.type, x.a, x.company) || (LRW?.entryCategory(x).blocked ? `category set to ${x.category}` : LRW?.garbledCompany(x) ? "garbled, re-check" : x.pending && !state.settings.learnNoReview ? "pending review" : !x.company && /\[company\]/.test(x.q || "") ? "company name lost (old general entry)" : scope ? `only for ${scope}` : "?");
+          return AAF.learnBlock(x.q, x.type, x.a, x.company) || (LRW?.entryCategory(x).blocked ? `category set to ${x.category}` : LRW?.garbledCompany(x) ? "garbled, re-check" : x.pending && !state.settings.learnNoReview ? "pending review" : !x.company && /\[company\]/.test(x.q || "") ? "company name lost (old general entry)" : scope ? `only for ${scope}` : LRW?.employerSelfRef(x.q || "") ? 'says "our" / "we" with no company kept (old general entry)' : "?");
         };
         dbg(`learned answers: ${stored.length - learned.length} not used (${[...new Set(stored.filter((x) => !learned.includes(x)).map(why))].join(", ")})`);
       }
@@ -554,7 +554,7 @@
       const has = (rx) => fieldsNow.some((x) => rx.test(x.nl + " | " + x.nid));
       const ctx = { splitAddress: has(/address line 1|addressline1|street address|address 1\b/) || (has(/\bcity\b/) && has(/postal|\bzip\b/)) };
       // Every field's label and shown value (ranked preferences: options already chosen in the set).
-      ctx.fieldValues = () => A.discoverFields().map((x) => ({ c: x.c, label: x.label, v: A.isFilled(x) && A.currentValue ? A.currentValue(x) : "" }));
+      ctx.fieldValues = () => A.discoverFields().map((x) => ({ c: x.c, label: x.label, type: x.type, section: x.section || "", v: A.isFilled(x) && A.currentValue ? A.currentValue(x) : "" }));
       // The how-did-you-hear dropdown's current answer, for its "Please specify" follow-up (read when asked).
       ctx.hearValue = () => {
         const h = A.discoverFields().find((x) => !["text", "textarea"].includes(x.type) && /how did you (hear|learn|find)|\bsource\b/.test(x.nl));
@@ -817,8 +817,19 @@
         // A bare "Website" / "Portfolio" / "Pronouns" stays as before (its own rule, else not a question).
         const isQuestion = f.required || f.label.length > 25 || ["radio", "dropdown", "textarea", "checkgroup"].includes(f.type) || !!globalThis.AAF_LEARN_RULES?.eduFixedLabel(f.label) || questionLike(f);
         if (!isQuestion || !f.label) continue;
-        const hit = AAF.findLearnedFor(f, learned);
-        if (hit && (await setField(f, AAF.learnedFill(f, hit)))) {
+        let hit = AAF.findLearnedFor(f, learned);
+        // A self-assessment ("Which best describes your hands-on experience ...?"): only the same question with an option
+        // reading exactly your saved answer; anything else goes on (yellow: never Claude).
+        const selfA = !!hit && !!globalThis.AAF_LEARN_RULES?.selfAssess(f.label, f.type);
+        let selfFill;
+        if (selfA) { selfFill = await AAF.exactLearnedOption(f, hit); if (!selfFill) hit = null; }
+        if (hit && (await setField(f, selfA ? selfFill : AAF.learnedFill(f, hit)))) {
+          if (selfA) {
+            dbg(`self-assessment: your learned answer "${String(hit.a).slice(0, 80)}" (${AAF.learnedScope(hit) ? `for ${AAF.learnedScope(hit)}` : "general"}; the same question and an option reading exactly it), blue so you double-check: ${f.label.slice(0, 80)}`);
+            mark(f, "review");
+            stats.review++;
+            continue;
+          }
           // A relationship answer reused here (maybe learned at another company): blue, double-check it.
           const rel = AAF.isRelationshipQ(f.label);
           if (rel) dbg(`relationships: your learned answer "${hit.a}" (${AAF.learnedScope(hit) ? `for ${AAF.learnedScope(hit)}` : "general"}), blue so you double-check: ${f.label.slice(0, 80)}`);
@@ -827,7 +838,7 @@
           if (stale) dbg(`learned answer "${hit.a}" may be out of date (${AAF.learnedScope(hit) ? `for ${AAF.learnedScope(hit)}` : "general"}), blue so you double-check: ${f.label.slice(0, 80)}`);
           // Your own free text from an earlier application to this company (learned at submit): written for that role,
           // blue so you check it fits this one.
-          const free = !rel && !stale && (hit.type === "textarea" || String(hit.a).length > 150);
+          const free = !rel && !stale && !["radio", "checkgroup", "dropdown", "checkbox"].includes(hit.type) && (hit.type === "textarea" || String(hit.a).length > 150);
           if (free) dbg(`learned answer: your own text from an earlier ${AAF.learnedScope(hit)} application, blue so you check it fits this role: ${f.label.slice(0, 80)}`);
           if (reviewAll || rel || stale || free) { mark(f, "review"); stats.review++; }
           continue;

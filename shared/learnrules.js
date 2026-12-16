@@ -42,7 +42,7 @@
   // days/week in our NYC office ..." were learned: "moving", "days/week" (norm: "days week"), "in our NYC office" and
   // where you live / are based count too.
   const LOCATION_Q = /\b(open|willing|able|plan(ning)?|prepared|consider(ing)?)\b.{0,20}\b(mov(e|ing)|relocat\w*)\b|\bmov(e|ing) (to|for|there|here|closer)\b|\bdays? ?(a |per |each |every |\/ ?)?week\b|\bin (our|the|one of our) (\w+ ){0,3}offices?\b|\boffices?\b.{0,40}\b(days?|weekly|onsite|on site|in person)\b|\byou( do not| dont| don t| currently| now)? (live|reside|are (currently )?(based|located))\b|\bwhere (do|are) you (currently )?(live|living|reside|based|located)\b|\boffices?\b.{0,40}\b(closest|nearest|near|close to)\b|\b(closest|nearest) (office|location)\b|\b(your |current )?residence\b|\bon ?site\b|\bin (the )?office\b|\bin office\b|\bhybrid\b|\bremote(ly)?\b|\brelocat|\bcommut|\bdays? (per|a|each|every) week\b|\bin person\b|\bwork from (home|the office)\b/;
-  const TRAVEL_Q = /willing to travel|able to travel|ability to travel|open to travel|comfortable (with )?travel|travel requirement|requires? (up to \d+ )?travel|percent(age)? of (your )?(time )?travel|how much travel|travel up to|travel \d+ ?%|travel for (work|business)|\binvolves? (\w+ ){0,2}travel\b|\btravel (availability|willingness|requirements?|expectations?)\b|\b(availability|willingness) (for|to) travel\b|\btravel (is |will be )?(required|expected|needed)\b|\b(travel|traveling|travelling) (to|between) (\w+ ){0,3}(sites?|clients?|customers?|partners?|events?|conferences?)\b/;
+  const TRAVEL_Q = /willing to travel|able to travel|ability to travel|open to travel|comfortable (with )?travel|travel requirement|requires? (up to \d+ )?travel|percent(age)? of (your )?(time )?travel|how much travel|travel up to|travel \d+ ?%|travel for (work|business)|\binvolves? (\w+ ){0,2}trave(l|ls|ling|lling)\b|\btrave(l|ling|lling) (approximately |about |around |roughly |up to |between )?\d+( ?(to|-) ?\d+)? ?(%|percent)|\btravel (availability|willingness|requirements?|expectations?)\b|\b(availability|willingness) (for|to) travel\b|\btravel (is |will be )?(required|expected|needed)\b|\b(travel|traveling|travelling) (to|between) (\w+ ){0,3}(sites?|clients?|customers?|partners?|events?|conferences?)\b/;
   const RESTRICTION_Q = /non ?compete|non ?solicit|garden leave|restrictive covenant|employment restriction|restrictions? (on|that would (limit|restrict)) (your )?(ability|employment)|bound by (any|an) (agreement|contract)|agreement that (would )?(restrict|limit|prevent)/;
   // Attestations / certifications: truthfulness and conflict statements ("Do you verify your responses are
   // true and complete?", "I agree / certify / acknowledge that ...", a close relationship with people
@@ -75,6 +75,9 @@
   // How / where did you hear about this job ("How did you hear about us?", "Where did you hear about this role?",
   // "How did you find us?", "Source", "Referral source"): only Options' how-did-you-hear settings answer them
   // (the dropdown fallback list and the free-text value). Never learned. Not "open source".
+  // A follow-up about your referrer ("Is the referrer aware they are being cited as a referral source?"): not the source
+  // question (the same pattern as shared/profile.js REFERRER_Q).
+  const REFERRER_Q = /\b(is|was|are|were) (the |your )?(referrers?|referring (employee|person))\b.{0,40}\b(aware|know|knows|informed|notified)\b|\b(does|did) (the |your )?(referrer|referring (employee|person)) know\b|\breferrers?( s)? (full )?name\b|\bname of (the |your )?(referrer|referring (employee|person))\b|\brelationship (to|with) (the |your )?(referrer|referring (employee|person))\b|\b(referrer|referring employee) (is |was )?(aware|consent|consents|knows?)\b/;
   const SOURCE_Q = /\b(how|where) did you (first )?(hear|learn|find out|find|come across|discover)\b|\bhow you (first )?(heard|learned|found out|found)\b|\bwhere did you find (this|the|our|us)\b|\bhow did you find us\b|\bwhat brought you (to )?(this|our|us|the)\b|(?<!open )\bsource\b/;
   // Product usage ("Have you used Sherwood?", "Are you a Sherwood customer / user?"): yours, learnable for
   // that company only, never Claude. The "have you used" form only counts when it names the company or "our
@@ -188,9 +191,32 @@
   };
   // Legal agreements (the same wording as shared/profile.js LEGAL_AGREEMENT): never acknowledged for you, never learned.
   const LEGAL_AGREEMENT = /\barbitration\b|\bwaive(r|rs|s|d)?\b|\bwaiving\b|\bagree(ing|s|d)? to be bound\b|\bbound by (the|its|these|this|all|such) (terms|agreement|provisions)\b|\bclass (action|or collective action)\b|\brelease (of )?(all )?(claims|liability)\b|\bindemnif\w*\b|\bjury trial\b/;
+  // A portfolio is a link only when the label asks for one (the same pattern as shared/profile.js PORTFOLIO_LINK):
+  // "any of its portfolio companies" was refused for learning as a link field.
+  const PORTFOLIO_LINK = /\bportfolio (url|urls|link|links|website|site|page|address)\b|\blinks? to (your |a |an |my )?(online |personal |design |professional )?portfolio\b|^(your |online |personal |design |professional )?portfolio( optional)?$|\bshare (your |a )?(online |personal |design )?portfolio\b|\b(website|personal site) (or |and )?portfolio\b|\bportfolio (or |and )?(website|personal site)\b/;
+  // "multi": a Workday search prompt's chips ("A | B"), a choice like a checkbox group's set.
+  const CHOICE_TYPES = ["radio", "checkgroup", "dropdown", "checkbox", "multi"];
+  // A question that speaks of the employer as "our" / "we" / "us" without naming it ("Opportunities are available in our
+  // below business groups", "Which of our teams ...", "Why do you want to join us?"): about this employer's own groups,
+  // offices or teams, so it's kept for the company of the page it was answered on and reused only there (a Workday
+  // business-group answer would otherwise be general). Not "tell us / let us know / share with us" (the form addressing
+  // you) nor "U.S." (norm gives "u s"; a bare "us" counts only after a preposition).
+  const OUR_EMPLOYER = /\b(our|ours|we|we re|we ve|we d|we ll)\b|\b(about|with|for|join|joining|at|from|by|within|across) us\b/;
+  const employerSelfRef = (q) => OUR_EMPLOYER.test(norm(q).replace(/\b(tell|let|give|show|help|send|email|contact|share with|provide|inform) us\b/g, " "));
   const CLASSIFY_CATEGORIES = ["sensitive", "acknowledgment / consent", "previous employment (work history rule)", "EEO / self-identification", "search filter", "source", "attestation", "consent", "file upload", "compensation", "notice period", "availability", "fixed answer: travel", "fixed answer: non-compete", "location / attendance", "recruiting status", "job-specific requirement", "years of experience", "education status"];
   // Requirements of this particular job ("the job description", "this requisition", "this role's requirements").
-  const JOBSPEC_Q = /\bjob description\b|\bthis (requisition|req|posting)\b|\b(this |the )?(role|position|job)s? requirements?\b|\blisted in the (posting|job|description)\b|\bminimum (qualifications|requirements)\b|\bas described\b|\bthis position\b|\bthe role\b|\bessential (job )?functions?\b/;
+  // The job's own conditions (your request, 1.2.2): on-call, shifts, physical requirements, "are you willing / able to ...
+  // for this role", "the required X for this position". Never learned, even when the question is a self-assessment.
+  const JOB_COND = /\bon call\b|\b(night|weekend|evening|overnight|rotating|early morning|late|split|graveyard) shifts?\b|\bshift (work|schedule|schedules)\b|\bwork (in )?shifts\b|\bphysical (requirements?|demands?)\b|\bphysically (able|capable)\b|\b(lift|carry|lifting|carrying) (up to )?\d+ ?(pounds|lbs?|kg)\b|\b(willing|able|available|prepared|comfortable) to\b.{0,60}\bfor (this|the) (role|position|job)\b|\brequired\b.{0,40}\bfor (this|the) (role|position|job)\b/;
+  // A multiple-choice self-assessment of your own experience, skill level or background ("Which best describes your
+  // hands-on experience building integrations ...?", "How would you rate your experience with SQL?", "What level of
+  // experience do you have in Python?"). It describes you, not the job: learnable as a general answer, never vetoed by
+  // the learning classifier (background.js classifierMayVeto; Ashby, live: Haiku called two of them "job-specific
+  // requirement"), and reused only for the same question with an option reading exactly your saved answer
+  // (shared/main.js). Choice fields only; not years (computed / yours), not the job's own conditions (JOB_COND).
+  const SELF_ASSESS = /\b(which|what)( of the following)?( option| statement| answer)? (best |most accurately |most closely )?(describes?|reflects?|represents?|matches|characteri[sz]es) (you|your)\b.{0,60}\b(experience|skills?|skill level|skillset|background|expertise|proficiency|familiarity|knowledge|level|exposure)\b|\bhow (would|do) you (rate|describe|assess|characteri[sz]e) your\b.{0,40}\b(experience|skills?|proficiency|expertise|familiarity|knowledge|background|level|exposure)\b|\bwhat (level|amount|degree|kind|type) of (hands on |practical |professional )?(experience|expertise|proficiency|familiarity|exposure) do you have\b|\b(rate|assess) your (own )?(level of )?(experience|proficiency|familiarity|expertise|skills?)\b/;
+  const selfAssess = (q, type) => ["radio", "dropdown", "checkgroup"].includes(type) && SELF_ASSESS.test(norm(q)) && !JOB_COND.test(norm(q)) && !YEARS_Q.test(norm(q));
+  const JOBSPEC_Q = new RegExp(/\bjob description\b|\bthis (requisition|req|posting)\b|\b(this |the )?(role|position|job)s? requirements?\b|\blisted in the (posting|job|description)\b|\bminimum (qualifications|requirements)\b|\bas described\b|\bthis position\b|\bthe role\b|\bessential (job )?functions?\b/.source + "|" + JOB_COND.source);
   // A bare filter / search label ("Category", "Location", "Department", "Keyword"): a job search page's
   // filters, never an application question (iCIMS /jobs/search once learned "Category -> Engineering/IT").
   const GENERIC_LABEL = /^(job |position )?(category|categories|location|locations|department|departments|keyword|keywords|search|search jobs|job type|job function|function|team|teams|division|business unit|radius|distance|date posted|sort by|posted within)$/;
@@ -318,15 +344,16 @@
     if (GENERIC_LABEL.test(n.trim())) return "search filter";
     if (GENERIC_PROMPT.test(n.trim())) return "generic label";
     // Open-ended free text (a textarea, or any answer over 150 characters): a draft for each job; only for one company.
-    if ((type === "textarea" || String(a || "").trim().length > 150) && !String(company || "").trim()) return "free-text answer";
+    // A choice (radio / checkbox group / dropdown / checkbox) is never free text, whatever its length.
+    if (!CHOICE_TYPES.includes(type) && (type === "textarea" || String(a || "").trim().length > 150) && !String(company || "").trim()) return "free-text answer";
     // A selection that is itself an attestation ("I am completing the application and anti-corruption
     // certification ...", "I certify / acknowledge / agree ...").
     if (String(a || "").trim().length > 20 && ATTEST_Q.test(norm(a))) return "attestation";
     if (EEO_Q.test(n)) return "EEO / self-identification";
-    if (SOURCE_Q.test(n)) return "source";
+    if (SOURCE_Q.test(n) && !REFERRER_Q.test(n)) return "source";
     // Link fields ("Link to something you built", "Project URL"): your profile links answer them, per job; a URL answer
     // is never learned.
-    if (/^\s*https?:\/\/\S+\s*$/.test(String(a || "")) || (n.length <= 120 && /\b(link|url|portfolio|repo|repository|demo)\b/.test(n) && !/^(please )?(tell|describe|explain|why|how)\b/.test(n))) return "link field";
+    if (/^\s*https?:\/\/\S+\s*$/.test(String(a || "")) || (n.length <= 120 && (/\b(link|url|repo|repository|demo)\b/.test(n) || PORTFOLIO_LINK.test(n)) && !/^(please )?(tell|describe|explain|why|how)\b/.test(n))) return "link field";
     // Role / team interests: Options "Role interests" answers them (shared/prefmap.js), never a learned answer.
     if (ROLE_INTEREST_Q.test(n) && !/\b(office|location|city|shift|schedule)\b/.test(n)) return "role interests (Options)";
     if (type === "date") return "date";
@@ -347,7 +374,8 @@
     if (RESTRICTION_Q.test(n)) return "fixed answer: non-compete";
     if (LOCATION_Q.test(n)) return "location / attendance";
     if (RECRUITING_Q.test(n) && !RELATIONSHIP_Q.test(n)) return "recruiting status";
-    if (JOBSPEC_Q.test(n)) return "job-specific requirement";
+    // A self-assessment ("Which best describes your experience ... relevant to the role?") describes you, not the job.
+    if (JOBSPEC_Q.test(n) && !selfAssess(q, type)) return "job-specific requirement";
     if (YEARS_Q.test(n)) return "years of experience";
     if (EDUSTATUS_Q.test(n)) return "education status";
     if (headingOnly(q)) return "heading, not a question";
@@ -434,5 +462,5 @@
   // "how much / how familiar": those stay EXPERIENCE_Q (yours).
   const EXPERIENCE_YN = /^(do|does|have) you (have |had )?(any |prior |previous |professional |hands on |practical |direct |significant |production |real world |commercial |some )*(experience|exposure|familiarity) (with|in|using|working with|building|developing|deploying)\b/;
   const experienceYesNo = (n) => EXPERIENCE_YN.test(n) && !YEARS_Q.test(n) && !/\b(level|rate|rating|how much|how many|years?|proficien\w*|scale|expert)\b/.test(n);
-  globalThis.AAF_LEARN_RULES = { norm, ACK_Q, ackQuestion, ACK_ANSWER, MARKETING_Q, headingOnly, FORMER_EMPLOYER_Q, companiesIn, CATEGORY_NAMES, BLOCK_NAMES, entryCategory, backfillScope, scopeFix, fixScope, GOV_SERVICE, SENSITIVE, EXPERIENCE_YN, experienceYesNo, AVAILABILITY_Q, NOTICE_Q, COMPENSATION_Q, FILE_Q, LOCATION_Q, ATTEST_Q, RELATIONSHIP_Q, EDU_FIXED, eduFixedLabel, APPLIED_BEFORE, COUNT_EMPLOYERS, countQualifier, staleLearned, EEO_Q, ESSAY_PROMPT, essayPrompt, eeoAsks, ASKS_SECRET, PRODUCT_Q, SOURCE_Q, GENERIC_LABEL, GENERIC_PROMPT, AI_POLICY, AI_USAGE_Q, aiUsageQuestion, TRAP_Q, HIDDEN_ORDER, CLASSIFY_CATEGORIES, companyOut, garbledCompany, CONSENT_Q, RECRUITING_Q, JOBSPEC_Q, ROLE_INTEREST_Q, YEARS_Q, EXPERIENCE_Q, EDUSTATUS_Q, TRAVEL_Q, RESTRICTION_Q, FILE_PATH, blockedCategory, roleTitle, categoryOf, DELETED_DAYS, pruneDeleted };
+  globalThis.AAF_LEARN_RULES = { norm, CHOICE_TYPES, OUR_EMPLOYER, employerSelfRef, ACK_Q, ackQuestion, ACK_ANSWER, MARKETING_Q, headingOnly, FORMER_EMPLOYER_Q, companiesIn, CATEGORY_NAMES, BLOCK_NAMES, entryCategory, backfillScope, scopeFix, fixScope, GOV_SERVICE, SENSITIVE, EXPERIENCE_YN, experienceYesNo, AVAILABILITY_Q, NOTICE_Q, COMPENSATION_Q, FILE_Q, LOCATION_Q, ATTEST_Q, RELATIONSHIP_Q, EDU_FIXED, eduFixedLabel, APPLIED_BEFORE, COUNT_EMPLOYERS, countQualifier, staleLearned, EEO_Q, ESSAY_PROMPT, essayPrompt, eeoAsks, ASKS_SECRET, PRODUCT_Q, SOURCE_Q, GENERIC_LABEL, GENERIC_PROMPT, AI_POLICY, AI_USAGE_Q, aiUsageQuestion, TRAP_Q, HIDDEN_ORDER, CLASSIFY_CATEGORIES, companyOut, garbledCompany, CONSENT_Q, RECRUITING_Q, JOBSPEC_Q, JOB_COND, SELF_ASSESS, selfAssess, ROLE_INTEREST_Q, YEARS_Q, EXPERIENCE_Q, EDUSTATUS_Q, TRAVEL_Q, RESTRICTION_Q, FILE_PATH, blockedCategory, roleTitle, categoryOf, DELETED_DAYS, pruneDeleted };
 })();

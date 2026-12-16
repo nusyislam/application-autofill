@@ -311,7 +311,12 @@
         // The rule's specific meaning goes with it ("the applicant lives in New York City today (not relocating)"), and an
         // option contradicting it (a relocation option for "you live there") is rejected: left for you (Kestrel).
         const alt = f.yesAlt && v === (f.yesAlt.for || "Yes") ? f.yesAlt : null;
-        let hit = literal ? null : await AAF.mapMeaning(f, { meaning: v, what: "meaning", detail: alt?.detail || "" }, texts);
+        // Options that contradict the rule's meaning ("I will need visa support" for work authorization Yes) and evasive ones
+        // ("I'm not sure yet") are left out before the mapper's synonyms and Haiku see the list: a contradicting synonym
+        // used to win ("I will ..." reads as yes) and then be rejected, so Haiku never chose among the options that fit.
+        const pool = alt?.not ? texts.filter((t) => !alt.not.test(norm(t)) && !/\b(not sure|unsure|other|prefer not|decline|rather not|don t know|dont know)\b/.test(norm(t))) : texts;
+        if (alt?.not && pool.length < texts.length) dbg(`meaning "${v.toLowerCase()}" (${alt.detail}): left out ${show(texts.filter((t) => !pool.includes(t)))} (${pool.length ? "they contradict it or don't answer" : "every option contradicts it or doesn't answer; left for you"}): ${(f.label || "").slice(0, 60)}`);
+        let hit = literal || !pool.length ? null : await AAF.mapMeaning(f, { meaning: v, what: "meaning", detail: alt?.detail || "" }, pool);
         if (hit && alt?.not && alt.not.test(norm(hit.text))) {
           dbg(`meaning "${v.toLowerCase()}" (${alt.detail}): "${hit.text}" (${hit.why}) contradicts it; rejected, left for you: ${(f.label || "").slice(0, 60)}`);
           hit = null;

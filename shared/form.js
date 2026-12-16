@@ -2365,11 +2365,24 @@
     const isSectionField = (f) => f.type === "file" || isEduField(f) || !!f.workBlock || inBlock(f);
 
     // ---------------------------------------------------------------- resume
+    // The resume's upload section, with or without a file input in it: the innermost file box (cfg.fileBoxSel, or a
+    // role=group) whose own label (aria-labelledby, else its first label / legend / .label) says Resume / CV and not cover
+    // letter / transcript.
+    function resumeSection() {
+      const sel = [cfg.fileBoxSel, '[role="group"][aria-labelledby]', ".file-upload"].filter(Boolean).join(", ");
+      const own = (el) => {
+        const ids = el.getAttribute("aria-labelledby");
+        const t = ids ? ids.split(/\s+/).map((i) => document.getElementById(i)?.innerText || "").join(" ") : el.querySelector("label, legend, .label, [class*='label']")?.innerText || "";
+        return t.normalize("NFD").replace(/[\u0300-\u036f]/g, "");
+      };
+      const c = [...document.querySelectorAll(sel)].filter((el) => { const t = own(el); return /resume|\bcv\b/i.test(t) && !/cover letter|transcript/i.test(t) && !/cover letter|transcript/i.test(el.innerText || ""); });
+      return c.find((el) => !c.some((o) => o !== el && el.contains(o))) || null;
+    }
     async function uploadResume() {
       const { resumeFile } = await chrome.storage.local.get("resumeFile");
       if (!resumeFile?.dataUrl) return false;
-      const inputs = [...document.querySelectorAll('input[type="file"]')].filter((i) => !cfg.skipFile?.(i));
-      if (!inputs.length) return false;
+      const fileInputs = () => [...document.querySelectorAll('input[type="file"]')].filter((i) => !cfg.skipFile?.(i));
+      let inputs = fileInputs();
       // By id/name first (#resume vs #cover_letter), then by the nearest text that says Resume/CV.
       const purpose = (inp) => {
         // data-testid too (Rippling: "input-resume", "input-cover_letter"), and "Résumé" read without accents.
@@ -2387,15 +2400,45 @@
         }
         return null;
       };
-      const input = inputs.find((i) => purpose(i) === "resume");
+      let input = inputs.find((i) => purpose(i) === "resume");
+      // A resume already attached, with no file input left in its section (Greenhouse removes it once a file is attached;
+      // a live embedded form had an outdated resume from Greenhouse's own autofill and logged "no resume file input (1 file
+      // inputs: [cover_letter])", keeping it): the same file as in Options is kept; another one is removed with its own
+      // remove control, then the section's file input comes back and yours is attached. Never the cover letter's.
+      let prior = null;
       if (!input) {
+        const sect = resumeSection();
+        if (sect && AAF.uploadedFiles(sect).length) {
+          prior = await AAF.clearOldUpload(sect, resumeFile.name, dbg);
+          if (prior.state === "kept") {
+            AAF.countKept("resume");
+            return false;
+          }
+          if (prior.state === "stuck") return false;
+          if (prior.state === "deleted") {
+            input = await waitFor(() => fileInputs().find((i) => purpose(i) === "resume" && !/cover|transcript/i.test(`${i.id} ${i.name}`)), 3000);
+            if (!input) {
+              dbg(`resume: removed "${prior.old}", but no resume file input appeared in its place; left for you`);
+              return false;
+            }
+          } else {
+            dbg(`resume: "${prior.old}" is attached (not your "${resumeFile.name}"), with no remove control and no file input; left for you`);
+            return false;
+          }
+        }
+      }
+      if (!input) {
+        inputs = fileInputs();
+        if (!inputs.length && !prior) return false; // no upload on this form
         dbg(`resume: no resume file input (${inputs.length} file inputs: ${show(inputs.map((i) => i.id || i.name))})`);
         return false;
       }
       const box = input.closest(cfg.fileBoxSel) || input.parentElement;
-      const uploaded = () => (cfg.uploadedCheck ? cfg.uploadedCheck(input, resumeFile.name) : (box.innerText || "").includes(resumeFile.name));
+      // Uploaded: the adapter's check, or your file's name in the box; after a re-render (the input replaced by the file's
+      // name and a remove button) the resume section lists it.
+      const uploaded = () => (cfg.uploadedCheck ? cfg.uploadedCheck(input, resumeFile.name) : (box.isConnected && (box.innerText || "").includes(resumeFile.name)) || AAF.uploadedFiles(resumeSection()).some((x) => AAF.sameFileName(x.name, resumeFile.name)));
       // A file already listed: the same name is kept, a different one deleted first (then yours is uploaded).
-      const prior = await AAF.clearOldUpload(box, resumeFile.name, dbg);
+      if (!prior) prior = await AAF.clearOldUpload(box, resumeFile.name, dbg);
       if (prior.state === "kept") {
         AAF.countKept("resume");
         return false;
@@ -2907,7 +2950,8 @@
       return currentValue(f);
     }
     // Choice answers are read once the page has updated (a styled checkbox / radio, a toggle, a portal menu): 250 ms
-    // after your last click or change in the field, from the live field.
+    // after your last click or change in the field, from the live field. A checkbox group waits until your ticks settle
+    // (2 s after the last one), so one save carries the final set, not one save per tick.
     const soon = new Map();
     function learnSoon(f) {
       // Never while a fill runs, nor just after a stopped one: those are our own clicks (Chrome marks some as trusted).
@@ -2920,7 +2964,7 @@
         if (AAF.filling) return;
         if (v) AAF.learn(live, v);
         else AAF.dbg(`learn: nothing to learn (no answer shown): ${live.type} "${live.label.slice(0, 80)}"`);
-      }, 250));
+      }, f.type === "checkgroup" ? 2000 : 250));
     }
     // The field whose menu you opened last (Gem / Rippling / iCIMS widgets open their options in a portal at the end of
     // the page, outside the field: the option click alone can't be tied to it).

@@ -803,6 +803,17 @@
     if (v?.fos && f.type === "multi") return setFieldOfStudy(f, v);
     // A literal (AAF.literal) off a text box is its text.
     if (v && typeof v === "object" && v.literal && !["text", "textarea"].includes(f.type)) v = v.text;
+    // A search prompt's learned set ({ checkAll } from AAF.learnedFill: "Energy | Retail"): every item is selected, one
+    // search each (an array here would be an ordered fallback list, and only the first would be added).
+    if (Array.isArray(v?.checkAll) && f.type === "multi") {
+      let ok = true;
+      for (const x of v.checkAll) {
+        if (chipMatches(f, x)) continue;
+        if (!(await setMulti(f, x, { slow: true }))) ok = false;
+      }
+      f.picked = v.checkAll.join(", ");
+      return ok;
+    }
     if (Array.isArray(v?.checkAll)) return f.type === "checkgroup" ? AAF.checkAllMatching(f, v.checkAll, v.what, v.match) : false;
     if (Array.isArray(v?.school)) return f.type === "multi" ? setSchool(f, v.school) : setFieldRaw(f, v.school[0]);
     if (v?.fos && (f.type === "text" || f.type === "textarea")) return setFieldRaw(f, v.steps[0][0]);
@@ -1877,24 +1888,67 @@
   }
 
   // -------------------------------------------------------------- learning wiring
-  // User answers on the page -> AAF.learn (which applies the sensitive / application-page rules).
+  // User answers on the page -> AAF.learn (which applies the sensitive / application-page rules and logs every skip).
+  // Every field type the fill knows: text, textarea, dropdown, search prompt (multi), radio, checkbox, checkbox group,
+  // date. The field is found the way the fill finds it (fieldContainers + describe: the innermost field holding what you
+  // touched), and a choice is read from the live field once the page has updated, the way the fill reads it. A checkbox
+  // group (and a search prompt's chips) waits until your ticks settle (2 s after the last), so one save carries the
+  // final set, like the form portals (shared/form.js learnSoon). Before 1.2.2 a checkbox change returned silently: a
+  // business-group checkbox group answered by hand left no learn line at all.
+  function fieldAt(el) {
+    if (!el?.closest) return null;
+    const cs = fieldContainers().filter((c) => c.contains(el));
+    const c = cs.find((x) => !cs.some((o) => o !== x && x.contains(o))) || el.closest('[data-automation-id^="formField"], fieldset');
+    return c ? describe(c) : null;
+  }
+  // The answer as the fill reads it: a checkbox group's ticked options and a search prompt's chips " | "-separated (reused
+  // as "check all of these"); otherwise what the field shows.
+  function learnValue(f) {
+    if (f.type === "checkgroup") return choiceOptions(f.c, "checkbox").filter((o) => o.el.checked).map((o) => o.text).join(" | ");
+    if (f.type === "multi") return [...f.c.querySelectorAll('[data-automation-id="selectedItem"]')].map((e) => e.innerText.trim()).filter(Boolean).join(" | ");
+    return currentValue(f);
+  }
+  const soon = new Map();
+  function learnSoon(f) {
+    // Never while a fill runs, nor just after a stopped one: those are our own clicks (Chrome marks some as trusted).
+    if (!f || AAF.filling || Date.now() < (AAF.noLearnUntil || 0)) return;
+    clearTimeout(soon.get(f.c));
+    soon.set(f.c, setTimeout(() => {
+      soon.delete(f.c);
+      if (AAF.filling) return;
+      const live = f.c.isConnected ? describe(f.c) : f;
+      const v = String(learnValue(live) || "").trim();
+      if (v) AAF.learn(live, v);
+      else AAF.dbg(`learn: nothing to learn (no answer shown): ${live.type} "${live.label.slice(0, 80)}"`);
+    }, f.type === "checkgroup" || f.type === "multi" ? 2000 : 250));
+  }
   function watchUserAnswers() {
-    const FIELD_SEL = '[data-automation-id^="formField"], fieldset';
-    let lastDropdownField = null;
+    let openField = null; // the dropdown / search prompt you opened last (its options render in a portal outside it)
     document.addEventListener(
       "click",
       (e) => {
         if (!AAF.trustedEvent(e)) return;
-        const btn = e.target.closest?.('button[aria-haspopup="listbox"]');
+        const t = e.target;
+        if (!t?.closest || isOwnUI(t)) return;
+        const btn = t.closest('button[aria-haspopup="listbox"]');
         if (btn) {
-          const c = btn.closest(FIELD_SEL);
-          lastDropdownField = c ? describe(c) : null;
+          openField = fieldAt(btn);
           return;
         }
-        const opt = e.target.closest?.('[role="option"]');
-        if (opt && lastDropdownField) {
-          AAF.learn(lastDropdownField, opt.innerText.trim());
-          lastDropdownField = null;
+        const f = fieldAt(t);
+        const opt = t.closest('[role="option"], [data-automation-id="promptOption"], [data-automation-id="menuItem"]');
+        if (f?.type === "multi") {
+          // A chip removed (its delete charm) or an option picked inside the field; else you're opening / typing.
+          if (t.closest('[data-automation-id="selectedItem"]') || (opt && !t.closest('[data-automation-id="selectedItem"]'))) return learnSoon(f);
+          openField = f;
+          return;
+        }
+        if (f?.type === "checkgroup" && t.closest('label, input[type="checkbox"], [role="checkbox"]')) return learnSoon(f);
+        if (f?.type === "dropdown" && opt) return learnSoon(f); // a listbox rendered inside the field
+        if (opt && !f && openField) {
+          const of = openField;
+          if (of.type === "dropdown") openField = null; // a dropdown closes on its pick; a search prompt stays open
+          learnSoon(of);
         }
       },
       true
@@ -1902,16 +1956,20 @@
     document.addEventListener(
       "change",
       (e) => {
-        if (!AAF.trustedEvent(e) || AAF.isSecretInput(e.target)) return;
-        const c = e.target.closest?.(FIELD_SEL);
-        if (!c) return;
-        const f = describe(c);
-        let v;
-        if (e.target.type === "radio") v = choiceOptions(c, "radio").find((o) => o.el.checked)?.text;
-        else if (e.target.type === "checkbox") {
-          if (c.dataset.wdaf) unmark(c);
+        const t = e.target;
+        if (!AAF.trustedEvent(e) || AAF.isSecretInput(t) || !t?.matches?.("input, textarea, select") || t.type === "file") return;
+        const f = fieldAt(t);
+        if (!f) return;
+        if (f.type === "checkbox") {
+          // A single checkbox (consent, "I agree", an opt-in): never learned, only its outline taken away.
+          if (f.c.dataset.wdaf) unmark(f.c);
+          if (!AAF.filling && Date.now() >= (AAF.noLearnUntil || 0)) AAF.dbg(`learn: skipped (a single checkbox: consent / opt-in, never learned): ${f.label.slice(0, 80)}`);
           return;
-        } else if (e.target.matches("textarea, input")) v = e.target.value;
+        }
+        if (f.type === "checkgroup" || f.type === "radio" || f.type === "date") return learnSoon(f);
+        // A search prompt's box holds your search text, not the answer: the chips are learned when you pick (above).
+        if (f.type === "multi" || f.type === "dropdown") return;
+        const v = t.value;
         if (v) AAF.learn(f, v.trim());
       },
       true

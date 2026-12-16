@@ -1,0 +1,113 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Software Engineer at Kettleby</title>
+<script>
+window.__logs = [];
+window.__errors = [];
+const origLog = console.log;
+console.log = (...a) => {
+  if (a[0] === "[autofill]") window.__logs.push(a.slice(1).map((x) => (typeof x === "string" ? x : x && x.nodeType ? "<" + x.tagName + ">" : JSON.stringify(x))).join(" "));
+  origLog(...a);
+};
+window.addEventListener("error", (e) => window.__errors.push("error: " + e.message + " @ " + (e.filename || "").split("/").pop() + ":" + e.lineno));
+window.addEventListener("unhandledrejection", (e) => window.__errors.push("rejection: " + (e.reason && e.reason.stack || e.reason)));
+window.AAF_TEST_URL = "https://jobs.ashbyhq.com/kettleby/00000000-0000-4000-8000-000000000021/application";
+const STORE = {
+  profile: {
+    firstName: "Test", lastName: "Applicant", email: "test@example.com", phone: "6465550100",
+    experiences: [{ company: "Northwind", title: "Engineering Intern", startMonth: "06", startYear: "2026", endMonth: "08", endYear: "2026" }],
+    education: [{ school: "Lakeview University", degreeOptions: "Bachelor of Engineering", field: "Computer Engineering", endYear: "2027" }],
+    expectedGraduation: "05/2027",
+    country: "United States of America", city: "Springfield", state: "New York", zip: "10001",
+    answers: { workAuth: "Yes", sponsorship: "No", over18: "Yes", citizen: "Yes", usPerson: "Yes", relocate: "Yes", travel: "Maximum" },
+    eeo: {}, applicationLocation: { search: "New York", matches: "New York, NY" }, api: { key: "test-key", model: "stub" },
+  },
+  settings: { useAI: true, learn: true, drafts: true, threshold: 0.75 },
+  learned: [],
+};
+let onMsg = null;
+// The learning classifier (Claude's HTTP call is the only stub on the background side): an ordinary question.
+window.__classifyCalls = [];
+window.__bgFetch = async (url, opts) => {
+  const body = JSON.parse(opts.body);
+  const m = String(body.messages[0].content).match(/<page_data name="questions">\n([\s\S]*?)\n<\/page_data>/);
+  const qs = m ? JSON.parse(m[1]) : [];
+  window.__classifyCalls.push(qs.map((q) => q.question.slice(0, 50)));
+  const text = JSON.stringify(qs.map((q) => ({ id: q.id, category: "general" })));
+  return { ok: true, status: 200, json: async () => ({ model: "stub-haiku", stop_reason: "end_turn", content: [{ type: "text", text }] }) };
+};
+window.chrome = {
+  storage: {
+    local: {
+      get: async (keys) => {
+        const ks = typeof keys === "string" ? [keys] : Array.isArray(keys) ? keys : Object.keys(keys || {});
+        const out = {};
+        for (const k of ks) if (STORE[k] !== undefined) out[k] = JSON.parse(JSON.stringify(STORE[k]));
+        return out;
+      },
+      set: async (o) => Object.assign(STORE, JSON.parse(JSON.stringify(o))),
+    },
+    onChanged: { addListener: () => {} },
+  },
+  runtime: {
+    id: "test-extension",
+    onMessage: { addListener: (fn) => (onMsg = fn) },
+    sendMessage: async (msg) => {
+      if (msg.type === "ASK_AI") {
+        window.__ai = (window.__ai || []).concat(msg.questions.map((q) => q.question.slice(0, 70)));
+        return { model: "stub-model", answers: msg.questions.map((q) => ({ id: q.id, answer: null, confidence: 0 })) };
+      }
+      if (msg.type === "CLASSIFY_ASK") { window.__classes = (window.__classes || []).concat(msg.questions.map((q) => q.question.slice(0, 50))); return { model: "stub-haiku", categories: msg.questions.map((q) => ({ id: q.id, category: "other" })) }; }
+      if (msg.type === "DRAFT") return { model: "stub-draft", included: {}, answers: msg.questions.map((q) => ({ id: q.id, answer: null, reason: "stub" })) };
+      if (msg.type === "LEARN_SAVE" || msg.type === "CLASSIFY_LEARN") return window.__bgSend(msg);
+      if (msg.type === "MAP_MEANING") { window.__mapped = (window.__mapped || []).concat(msg.question.slice(0, 60)); return { model: "stub-haiku", option: msg.options[0] }; }
+      return {};
+    },
+  },
+};
+window.__runFill = () => new Promise((res) => onMsg({ type: "FILL" }, {}, res));
+</script>
+</head>
+<body>
+<!-- Work authorization / sponsorship as visa-support options (Ashby, live; fictional Kettleby, the options exactly as reported).
+     "Are you legally authorized to work in the United States?" [I am based in the US where I do not need visa support / I want
+     to be based in the US where I will need visa support]: the rule wanted Yes, found no Yes, the meaning mapper (Haiku)
+     picked the "do not need" option and the contradiction check rejected it ("contradicts it; rejected, left for you",
+     FAIL). The sponsorship mirror has the same options. Two more: two "don't need" options (the rule can't choose, Haiku
+     picks the first: it must be accepted), and an option list whose first option says you need visa support (Haiku's pick
+     must be rejected). The Haiku stand-in always picks the first option. -->
+<h1>Software Engineer</h1>
+<div class="ashby-application-form-container">
+<div class="ashby-application-form-section-container">
+  <div class="ashby-application-form-field-entry" data-field-path="_systemfield_name"><label class="ashby-application-form-question-title" for="_systemfield_name">Name</label><input class="ashby-application-form-input-text" id="_systemfield_name" name="_systemfield_name" type="text"></div>
+  <div data-field-path="11111111-aaaa-4bbb-8ccc-000000000201"><fieldset class="ashby-application-form-input-radio-group"><label class="ashby-application-form-question-title _required_x" for="11111111-aaaa-4bbb-8ccc-000000000201">Are you legally authorized to work in the United States?</label><div class="_option_1258i_34 ashby-application-form-input-radio-group-option"><span class="_container_132c8_28"><input type="radio" id="entry_11111111-aaaa-4bbb-8ccc-000000000201-0" name="entry_11111111-aaaa-4bbb-8ccc-000000000201"></span><label for="entry_11111111-aaaa-4bbb-8ccc-000000000201-0">I am based in the US where I do not need visa support</label></div><div class="_option_1258i_34 ashby-application-form-input-radio-group-option"><span class="_container_132c8_28"><input type="radio" id="entry_11111111-aaaa-4bbb-8ccc-000000000201-1" name="entry_11111111-aaaa-4bbb-8ccc-000000000201"></span><label for="entry_11111111-aaaa-4bbb-8ccc-000000000201-1">I want to be based in the US where I will need visa support</label></div></fieldset></div>
+  <div data-field-path="11111111-aaaa-4bbb-8ccc-000000000202"><fieldset class="ashby-application-form-input-radio-group"><label class="ashby-application-form-question-title _required_x" for="11111111-aaaa-4bbb-8ccc-000000000202">Will you now or in the future require visa sponsorship to work in the United States?</label><div class="_option_1258i_34 ashby-application-form-input-radio-group-option"><span class="_container_132c8_28"><input type="radio" id="entry_11111111-aaaa-4bbb-8ccc-000000000202-0" name="entry_11111111-aaaa-4bbb-8ccc-000000000202"></span><label for="entry_11111111-aaaa-4bbb-8ccc-000000000202-0">I am based in the US where I do not need visa support</label></div><div class="_option_1258i_34 ashby-application-form-input-radio-group-option"><span class="_container_132c8_28"><input type="radio" id="entry_11111111-aaaa-4bbb-8ccc-000000000202-1" name="entry_11111111-aaaa-4bbb-8ccc-000000000202"></span><label for="entry_11111111-aaaa-4bbb-8ccc-000000000202-1">I want to be based in the US where I will need visa support</label></div></fieldset></div>
+  <div data-field-path="11111111-aaaa-4bbb-8ccc-000000000203"><fieldset class="ashby-application-form-input-radio-group"><label class="ashby-application-form-question-title _required_x" for="11111111-aaaa-4bbb-8ccc-000000000203">Are you authorized to work in the United States?</label><div class="_option_1258i_34 ashby-application-form-input-radio-group-option"><span class="_container_132c8_28"><input type="radio" id="entry_11111111-aaaa-4bbb-8ccc-000000000203-0" name="entry_11111111-aaaa-4bbb-8ccc-000000000203"></span><label for="entry_11111111-aaaa-4bbb-8ccc-000000000203-0">I'm a U.S. citizen or permanent resident and don't need visa support</label></div><div class="_option_1258i_34 ashby-application-form-input-radio-group-option"><span class="_container_132c8_28"><input type="radio" id="entry_11111111-aaaa-4bbb-8ccc-000000000203-1" name="entry_11111111-aaaa-4bbb-8ccc-000000000203"></span><label for="entry_11111111-aaaa-4bbb-8ccc-000000000203-1">I hold a work visa today and don't need new sponsorship</label></div><div class="_option_1258i_34 ashby-application-form-input-radio-group-option"><span class="_container_132c8_28"><input type="radio" id="entry_11111111-aaaa-4bbb-8ccc-000000000203-2" name="entry_11111111-aaaa-4bbb-8ccc-000000000203"></span><label for="entry_11111111-aaaa-4bbb-8ccc-000000000203-2">I will need visa support</label></div></fieldset></div>
+  <div data-field-path="11111111-aaaa-4bbb-8ccc-000000000204"><fieldset class="ashby-application-form-input-radio-group"><label class="ashby-application-form-question-title _required_x" for="11111111-aaaa-4bbb-8ccc-000000000204">Are you legally authorized to work in the United States without restriction?</label><div class="_option_1258i_34 ashby-application-form-input-radio-group-option"><span class="_container_132c8_28"><input type="radio" id="entry_11111111-aaaa-4bbb-8ccc-000000000204-0" name="entry_11111111-aaaa-4bbb-8ccc-000000000204"></span><label for="entry_11111111-aaaa-4bbb-8ccc-000000000204-0">I will need visa support to keep working in the US</label></div><div class="_option_1258i_34 ashby-application-form-input-radio-group-option"><span class="_container_132c8_28"><input type="radio" id="entry_11111111-aaaa-4bbb-8ccc-000000000204-1" name="entry_11111111-aaaa-4bbb-8ccc-000000000204"></span><label for="entry_11111111-aaaa-4bbb-8ccc-000000000204-1">I'm not sure yet</label></div></fieldset></div>
+</div>
+</div>
+<button id="submit" type="submit">Submit Application</button>
+<pre id="out"></pre>
+<!--SCRIPTS-->
+<!--BACKGROUND-->
+<script>
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const fields = (tag) => [...document.querySelectorAll("[data-field-path]")].map((e) => {
+  const lab = e.querySelector("label.ashby-application-form-question-title").textContent.trim();
+  const inp = e.querySelector("input[type=text]");
+  const v = inp ? inp.value : [...e.querySelectorAll("input:checked")].map((i) => i.closest("div").querySelector("label").textContent).join(" | ");
+  return tag + lab.slice(0, 60) + " = " + JSON.stringify(v) + " mark=" + (e.dataset.wdaf || e.querySelector("[data-wdaf]")?.dataset.wdaf || "-");
+});
+const tag = (n, logs) => logs.map((l) => "LOG " + n + ": " + l);
+setTimeout(async () => {
+  const out = [];
+  let stats;
+  try { stats = await window.__runFill(); } catch (e) { window.__errors.push("run: " + e.stack); }
+  out.push("STATS " + JSON.stringify(stats), "FIELD haiku asked: " + JSON.stringify(window.__mapped || []), ...tag("fill", window.__logs.splice(0)), ...fields("FIELD "));
+  document.getElementById("out").textContent = "@@BEGIN\n" + [...window.__errors.map((e) => "ERR " + e), ...out].join("\n") + "\n@@END";
+}, 500);
+</script>
+</body>
+</html>

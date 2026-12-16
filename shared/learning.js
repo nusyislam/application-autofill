@@ -93,6 +93,8 @@
     const segs = (loc.pathname || "").split("/").filter(Boolean);
     const seg = segs[0];
     if (seg && /(lever\.co|ashbyhq\.com|gem\.com|greenhouse\.io)$/.test(loc.hostname || "") && !/^(embed|jobs?|job_app|apply)$/.test(seg)) out.add(seg);
+    // The embedded Greenhouse form names its board in the query (/embed/job_app?for=<board>).
+    if (/greenhouse\.io$/.test(loc.hostname || "")) { const b = new URLSearchParams(loc.search || "").get("for"); if (b && b.length >= 3) out.add(b); }
     // Workday sites whose tenant is in the path, not the host (wd1.myworkdaysite.com/recruiting/<tenant>/..., www.myworkday.com/<tenant>/...):
     // a relationships question there had no company to be kept for, and Haiku's verdict decided it.
     if (/(^|\.)myworkday(site)?\.com$/.test(loc.hostname || "")) {
@@ -100,6 +102,16 @@
       if (t && !/^(wday|recruiting|en-us|[a-z]{2}-[a-z]{2})$/i.test(t)) out.add(t);
     }
     return [...out].map(norm).filter((x) => x.length >= 3);
+  }
+  // The page's own company when the question names it among others, in any of its forms ("the current Halvard or Wrenford
+  // employee" on Wrenford Capital's form: the page's "wrenford capital", not the first name found, "halvard"). Names are
+  // compared as companies (AAF.sameCompany: suffixes, aliases, a shorter form of the name).
+  function pageCompanyNamed(label) {
+    const named = RULES.companiesIn(label);
+    if (!named.length) return "";
+    const flat = (x) => x.replace(/\s+/g, "");
+    for (const pc of pageCompanies()) if (named.some((n) => n === pc || flat(n) === flat(pc) || !!AAF.sameCompany?.(pc, n))) return pc;
+    return "";
   }
   // The company a question names (one of this application's companies, as a whole phrase), or "".
   function companyIn(label) {
@@ -153,6 +165,8 @@
     // A plain yes / no experience question is checked against your materials instead (main.js `experienceRound`).
     if (["radio", "dropdown", "checkgroup"].includes(f.type) && RULES.experienceYesNo(f.nl)) return "";
     if (["radio", "dropdown", "checkgroup", "text"].includes(f.type) && RULES.EXPERIENCE_Q.test(f.nl)) return "experience level (a self-assessment)";
+    // "Which best describes your hands-on experience building ...?": the same, a multiple-choice self-assessment.
+    if (RULES.selfAssess(f.label, f.type)) return "experience level (a self-assessment)";
     return "";
   }
   // Is a company-scoped entry's company this application's (learned-answers review: every question naming a company is
@@ -179,6 +193,8 @@
     // match, and the same role named at another company's form must not take it.
     if (company && RULES.roleTitle(company)) return false;
     if (!company && isApplied(x.q || "")) return false; // a previous application is always for one company
+    // "our business groups" saved before 1.2.2 as a general answer: the company it was answered for is unknown.
+    if (!company && RULES.employerSelfRef(x.q || "")) return false;
     if (company && !companyHere(company) && !` ${norm(document.body?.innerText || "")} `.includes(` ${norm(company)} `)) return false;
     return true;
   }
@@ -195,7 +211,22 @@
     // graduated your first undergraduate degree"; the plain count is computed, never learned).
     const qual = RULES.COUNT_EMPLOYERS.test(norm(f.label)) ? RULES.countQualifier(f.label) : null;
     const sameQual = (x) => qual === null || (!!qual && RULES.COUNT_EMPLOYERS.test(norm(x.q || "")) && RULES.countQualifier(x.q) === qual);
+    // A self-assessment ("Which best describes your hands-on experience ...?") is reused only for the same question
+    // (exact, normalized): different wording is a different question, never a near match. main.js then needs an option
+    // reading exactly your saved answer (exactLearnedOption).
+    if (RULES.selfAssess(f.label, f.type)) return (list || []).find((x) => ok(x) && norm(x.q) === norm(f.label)) || null;
     return findLearned(f.label, (list || []).filter((x) => ok(x) && sameQual(x)));
+  }
+  // A learned self-assessment answer is used only when this field lists an option reading exactly the saved answer
+  // (normalized: case, punctuation, curly quotes); never the closest different option. Returns that option's text, or
+  // null (logged with the options), so the question goes on to the normal pipeline.
+  async function exactLearnedOption(f, hit) {
+    const opts = ((await AAF.adapter?.readOptions?.(f)) || []).map(String);
+    const want = String(hit.a || "").split(" | ").map((t) => t.trim()).filter(Boolean);
+    const found = want.map((w) => opts.find((o) => norm(o) === norm(w)));
+    if (found.length && found.every(Boolean)) return f.type === "checkgroup" ? { checkAll: found, what: "learned answer (exact option)" } : found[0];
+    AAF.dbg(`learned answer not used: no option reads exactly "${String(hit.a).slice(0, 80)}" (a self-assessment is reused only with the same option; options [${opts.map((o) => `"${o.slice(0, 60)}"`).join(", ")}]): ${f.label.slice(0, 80)}`);
+    return null;
   }
 
   // The checks before an answer is saved (sensitive, the page, filters, rules, blocked categories), synchronous so the
@@ -210,7 +241,9 @@
     // Open-ended free text (a textarea, or an answer over 150 characters): a draft for each job. Learned only from the
     // submit sweep, and only for this application's company (your rewritten draft is reused on that company's
     // applications, never another's).
-    const free = f.type === "textarea" || String(value).trim().length > 150;
+    // A choice (radio / checkbox group / dropdown / checkbox) is never free text, however long its options: a checkbox
+    // group's "A | B | C | D" went over 150 characters and its final set was refused as free text.
+    const free = !RULES.CHOICE_TYPES.includes(f.type) && (f.type === "textarea" || String(value).trim().length > 150);
     let freeCompany = "";
     if (free) {
       if (!sweep) return { skip: true, why: AAF.adapter?.learnOnSubmit ? "free-text answer, saved for this company when you submit" : "free-text answer", free: true };
@@ -240,11 +273,19 @@
     // Every question that names a company is stored for that company only (learned-answers review): this application's
     // company when the question names it, else the company it names (shared/learnrules.js `companiesIn`); relationship
     // and product-usage questions always (this application's company when none is named), Yes or No alike.
-    let company = freeCompany || companyIn(qText) || RULES.companiesIn(qText)[0] || "";
+    let company = freeCompany || companyIn(qText) || pageCompanyNamed(qText) || RULES.companiesIn(qText)[0] || "";
     if ((isRelationship(qText) || isProductUsage(f) || isApplied(qText)) && !company) company = pageCompanies()[0] || "";
     // A relationships question is kept for one company only, never as a general answer.
     if (isRelationship(qText) && !company) return { skip: true, why: "relationships question, no company on this page to keep it for", q: qText };
-    return { q: qText, company, lab };
+    // "our business groups", "our offices", "Which of our teams ...": the employer without its name. Kept for this page's
+    // company only (Workday's "Opportunities are available in our below business groups" would otherwise be general).
+    let ours = false;
+    if (!company && RULES.employerSelfRef(qText)) {
+      company = pageCompanies()[0] || "";
+      if (!company) return { skip: true, why: 'the question says "our" / "we" (this employer) without naming it, and no company on this page to keep it for', q: qText };
+      ours = true;
+    }
+    return { q: qText, company, lab, ours };
   }
 
   // Answers sent at answer time this page (label -> value): the submit sweep doesn't send them again.
@@ -306,6 +347,7 @@
     }
     if (f.c.dataset.wdaf) unmark(f.c);
     learnedNow.set(f.label, value);
+    if (chk.ours) AAF.dbg(`learn: the question says "our" / "we" without naming the employer: kept for ${chk.company} only (this page's company), reused only on its applications: ${lab}`);
     await sendLearn([{ q: chk.q, a: value, type: f.type, ...(chk.company ? { company: chk.company } : {}) }], "answer time");
   }
 
@@ -373,9 +415,9 @@
 
   // A learned answer as a value to fill: a checkbox group's set (" | "-separated ticked options) checks each of them.
   function learnedFill(f, hit) {
-    if (f.type === "checkgroup" && hit.type === "checkgroup") return { checkAll: String(hit.a).split("|").map((t) => t.trim()).filter(Boolean), what: "learned answer" };
+    if ((f.type === "checkgroup" && hit.type === "checkgroup") || (f.type === "multi" && hit.type === "multi")) return { checkAll: String(hit.a).split("|").map((t) => t.trim()).filter(Boolean), what: "learned answer" };
     return hit.a;
   }
 
-  Object.assign(AAF, { learnedFill, sendLearn, learnSweep, watchSubmit, learnCheck, state, loadState, findLearned, learnedScope: scopeOf, learnBlock, pageCompanies, companyIn, usableLearned: usable, jobSearchPage, findLearnedFor, genericLabel, isProductUsage, noClaudeWhy, isRelationshipQ: isRelationship, SENSITIVE, AVAILABILITY_Q, isSecretInput, isSensitive, onApplicationPage, learn });
+  Object.assign(AAF, { exactLearnedOption, learnedFill, sendLearn, learnSweep, watchSubmit, learnCheck, state, loadState, findLearned, learnedScope: scopeOf, learnBlock, pageCompanies, companyIn, usableLearned: usable, jobSearchPage, findLearnedFor, genericLabel, isProductUsage, noClaudeWhy, isRelationshipQ: isRelationship, SENSITIVE, AVAILABILITY_Q, isSecretInput, isSensitive, onApplicationPage, learn });
 })();

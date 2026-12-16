@@ -634,9 +634,35 @@
   // office rule's bare "Yes" let Haiku pick San Francisco). For a choice field whose options aren't a plain yes / no the
   // mapper gets the rule's detail, and a pick that contradicts it is rejected (core.js): an option negating a Yes, or
   // affirming a No. Returns the fixed answer (a checkbox gets the boolean).
+  // An option about needing a visa / sponsorship, read for what it says (normalized text): "none" = no need ("I am based in
+  // the US where I do not need visa support", "I don't require sponsorship", "No sponsorship needed", "without
+  // sponsorship"), "need" = needs one ("I want to be based in the US where I will need visa support", "I will require
+  // sponsorship"), "" = says neither. A negated need is the authorized / no-sponsorship answer, never a "No" (Ashby, live:
+  // Haiku picked the "do not need visa support" option for work authorization Yes and the check below rejected it).
+  const VISA_THING = String.raw`(visa|visas|visa support|sponsorship|sponsor|sponsoring|work permit|h ?1 ?b|immigration (support|sponsorship))`;
+  const VISA_RX = new RegExp(String.raw`\b${VISA_THING}\b`);
+  const VISA_NONE = new RegExp(String.raw`\b(do not|dont|does not|doesnt|will not|wont|would not|never|not) (currently |now |ever |in the future )?(need|needs|require|requires|requiring|needing)\b|\b(no|without( the need for| needing| requiring| any)?|not requiring|not needing) (\w+ ){0,2}${VISA_THING}\b|\b${VISA_THING} (is |are )?(not (needed|required)|unnecessary)\b`);
+  function visaNeed(t) {
+    const n = norm(t);
+    if (!VISA_RX.test(n)) return "";
+    if (VISA_NONE.test(n)) return "none";
+    if (/\b(need|needs|needing|require|requires|requiring)\b/.test(n)) return "need";
+    return "";
+  }
+  // A pick contradicts a Yes when it negates one (a negated visa need is not a negation: it's the authorized answer), and a
+  // No when it affirms one. For work authorization Yes / sponsorship No, an option saying you need a visa contradicts it too.
+  const CONTRA_YES = /^(no|never|none|neither|not)\b|\b(do not|don t|did not|didn t|have not|haven t|am not|is not|isn t|cannot|can t|will not|won t|would not|wouldn t|unable|unwilling|not (available|able|willing|open|interested|applicable|authorized|eligible))\b/;
+  const CONTRA_NO = /^(yes|currently|already)\b|^i (have|do|am|did|will|can|would|hold|need|require)(?! not| never| n t|n t)\b/;
   const CONTRA = {
-    Yes: /^(no|never|none|neither|not)\b|\b(do not|don t|did not|didn t|have not|haven t|am not|is not|isn t|cannot|can t|will not|won t|would not|wouldn t|unable|unwilling|not (available|able|willing|open|interested|applicable|authorized|eligible))\b/,
-    No: /^(yes|currently|already)\b|^i (have|do|am|did|will|can|would|hold|need|require)(?! not| never| n t|n t)\b/,
+    Yes: { test: (t) => visaNeed(t) !== "none" && CONTRA_YES.test(t) },
+    No: { test: (t) => visaNeed(t) !== "none" && CONTRA_NO.test(t) },
+  };
+  // Work authorization Yes / sponsorship No ("you need no visa") and sponsorship Yes ("you need one"), read by visa need.
+  const contraFor = (kind, v) => {
+    const noVisa = (kind === "work authorization" && v === "Yes") || (kind === "sponsorship" && v === "No");
+    if (noVisa) return { test: (t) => visaNeed(t) === "need" || CONTRA[v].test(t) };
+    if (kind === "sponsorship" && v === "Yes") return { test: (t) => visaNeed(t) === "none" || CONTRA.Yes.test(t) };
+    return CONTRA[v];
   };
   function meant(f, yes, what, detail) {
     const v = yes ? "Yes" : "No";
@@ -691,6 +717,18 @@
     };
   }
   function yesOption(kind, texts, p, answer = "Yes") {
+    // Options that say whether you need a visa / sponsorship ("I am based in the US where I do not need visa support" /
+    // "I want to be based in the US where I will need visa support"): decided by that meaning, before Haiku. Work
+    // authorization Yes and sponsorship No = the one option saying you need none (not one about being outside the U.S.);
+    // sponsorship Yes = the one saying you need one.
+    if (["work authorization", "sponsorship"].includes(kind)) {
+      const wantNone = (kind === "work authorization" && answer === "Yes") || (kind === "sponsorship" && answer === "No");
+      const wantNeed = kind === "sponsorship" && answer === "Yes";
+      const outside = (x) => /\b(outside|not based in|not located in|abroad)\b/.test(norm(x));
+      const none = texts.filter((x) => visaNeed(x) === "none" && !outside(x)), need = texts.filter((x) => visaNeed(x) === "need");
+      if (wantNone && none.length === 1 && need.length) return { text: none[0], why: `it says you need no visa support / sponsorship (${kind === "sponsorship" ? 'Options: sponsorship "No"' : "you are authorized to work in the U.S."}; the other option says you would need it)` };
+      if (wantNeed && need.length === 1 && none.length) return { text: need[0], why: 'it says you need visa support / sponsorship (Options: sponsorship "Yes")' };
+    }
     // You already live where they ask you to relocate: an "I am local / already live there" option, then a plain yes,
     // then "open to relocating"; never a negated one.
     if (kind === "relocation local") {
@@ -974,7 +1012,16 @@
   function fullAddress(p) {
     if (!p.address1 || !p.city) return "";
     const st = STATE_ABBR[norm(p.state)] || p.state || "";
-    return [p.address1, p.address2, p.city, [st, p.zip].filter(Boolean).join(" ")].filter(Boolean).join(", ");
+    // "<street>[, <line 2>], <city>, <ST> <zip>". A line 2 that only repeats the zip, the city or the state (a live
+    // Greenhouse Home Address got "<street>, 10001, Springfield, NY 10001") is left out, and so is a zip already in it.
+    const key = (x) => norm(String(x || "")).replace(/\s+/g, "");
+    let a2 = String(p.address2 || "").trim();
+    const zip5 = String(p.zip || "").trim().slice(0, 5);
+    if (a2 && ([p.zip, p.city, p.state, st].some((x) => x && key(x) === key(a2)) || (zip5 && /^\d{5}(-\d{4})?$/.test(a2) && a2.startsWith(zip5)))) {
+      if (!namedLogged.has("addr2|" + a2)) namedLogged.add("addr2|" + a2), dbg(`address: line 2 "${a2}" only repeats your ${/^\d/.test(a2) ? "zip" : "city / state"}; left out of the one-line address`);
+      a2 = "";
+    }
+    return [p.address1, a2, p.city, [st, p.zip].filter(Boolean).join(" ")].filter(Boolean).join(", ");
   }
 
   // ---- Graduation date on a choice field: an ordered list built from the expected graduation date
@@ -1362,12 +1409,22 @@
   // A single-line box whose label asks for a link, not for prose ("Link to something you built", "Project URL",
   // "Portfolio link"; not "Tell us about a project and share a link", not textareas). Used by the link rule and by
   // draft routing (never drafted) and learning (never learned).
-  const LINK_WORDS = /\b(link|links|url|urls|portfolio|website|github|git hub|repo|repository|demo)\b/;
+  // A portfolio is a link only when the label asks for one ("Portfolio", "Portfolio URL", "Link to your portfolio",
+  // "Website / Portfolio"), never the bare word: "Have you interviewed with X, its affiliates or any of its portfolio
+  // companies?" was taken for a link field (the same pattern as shared/learnrules.js PORTFOLIO_LINK).
+  const PORTFOLIO_LINK = /\bportfolio (url|urls|link|links|website|site|page|address)\b|\blinks? to (your |a |an |my )?(online |personal |design |professional )?portfolio\b|^(your |online |personal |design |professional )?portfolio( optional)?$|\bshare (your |a )?(online |personal |design )?portfolio\b|\b(website|personal site) (or |and )?portfolio\b|\bportfolio (or |and )?(website|personal site)\b/;
+  const LINK_WORDS = new RegExp(/\b(link|links|url|urls|website|github|git hub|repo|repository|demo)\b/.source + "|" + PORTFOLIO_LINK.source);
   const PROSE_ASK = /^(please )?(tell|describe|explain|walk|talk|share (your|a|some|more)|why|how|what (is|are|was|were|did|do|does|would|excites)|in (a few|one|two|\d+) (sentences|words))\b|\b(in|with) (a few|one|two|\d+) sentences\b/;
   const isLinkBox = (f) => (f.type === "text" || f.ctrl?.type === "url") && f.type !== "textarea" && LINK_WORDS.test(norm(f.label || "")) && !PROSE_ASK.test(norm(f.label || "")) && norm(f.label || "").length <= 120;
   // Not "Share your LinkedIn URL" (a link field).
   const OPEN_PROMPT = /^(please )?(tell (me|us) about|describe|walk (me|us) through|talk (to us )?about)\b|\b(side|personal|hobby|passion) projects?\b|\ba project (you|that you|youve|you ve)\b|\bprojects? you (worked on|built|are proud of|re proud of|have built|created|made)\b|\bsomething you (built|made|created|shipped)\b/;
   // A how-did-you-hear answer that is only a category (its "Please specify" follow-up gets the free text).
+  // A follow-up about the person who referred you ("Is the referrer aware they are being cited as a referral source?",
+  // "Referrer's name", "Relationship to referrer"): never the how-did-you-hear question, though it says "source". The same
+  // pattern as shared/learnrules.js REFERRER_Q. REFERRED_Q: the referral question itself ("Were you referred by a current
+  // employee?").
+  const REFERRER_Q = /\b(is|was|are|were) (the |your )?(referrers?|referring (employee|person))\b.{0,40}\b(aware|know|knows|informed|notified)\b|\b(does|did) (the |your )?(referrer|referring (employee|person)) know\b|\breferrers?( s)? (full )?name\b|\bname of (the |your )?(referrer|referring (employee|person))\b|\brelationship (to|with) (the |your )?(referrer|referring (employee|person))\b|\b(referrer|referring employee) (is |was )?(aware|consent|consents|knows?)\b/;
+  const REFERRED_Q = /\b(were|have) you (been )?referred\b|\breferred by (a |an |any )?(current )?(employee|someone|anyone)\b|\b(did|has) (an? |any )?(current )?(employee|someone|anyone) refer(red)? you\b|^(employee )?referral( yes no)?$|\bemployee referral\b/;
   const HEAR_CATEGORY = /^(job boards?|job board other|social (media|networks?)|websites?|company website|internet|internet job boards?|online|other|search engines?)$/;
   function stateOf(s) {
     for (const seg of String(s).split(",").slice(1)) {
@@ -1409,7 +1466,7 @@
     }
     return null;
   }
-  const TRAVEL_Q = /willing to travel|able to travel|ability to travel|open to travel|comfortable (with )?travel|travel requirement|requires? (up to \d+ )?travel|percent(age)? of (your )?(time )?travel|how much travel|travel up to|travel \d+ ?%|travel for (work|business)|\binvolves? (\w+ ){0,2}travel\b|\btravel (availability|willingness|requirements?|expectations?)\b|\b(availability|willingness) (for|to) travel\b|\btravel (is |will be )?(required|expected|needed)\b|\b(travel|traveling|travelling) (to|between) (\w+ ){0,3}(sites?|clients?|customers?|partners?|events?|conferences?)\b/;
+  const TRAVEL_Q = /willing to travel|able to travel|ability to travel|open to travel|comfortable (with )?travel|travel requirement|requires? (up to \d+ )?travel|percent(age)? of (your )?(time )?travel|how much travel|travel up to|travel \d+ ?%|travel for (work|business)|\binvolves? (\w+ ){0,2}trave(l|ls|ling|lling)\b|\btrave(l|ling|lling) (approximately |about |around |roughly |up to |between )?\d+( ?(to|-) ?\d+)? ?(%|percent)|\btravel (availability|willingness|requirements?|expectations?)\b|\b(availability|willingness) (for|to) travel\b|\btravel (is |will be )?(required|expected|needed)\b|\b(travel|traveling|travelling) (to|between) (\w+ ){0,3}(sites?|clients?|customers?|partners?|events?|conferences?)\b/;
   const RESTRICTION_Q = /non ?compete|non ?solicit|garden leave|restrictive covenant|employment restriction|restrictions? (on|that would (limit|restrict)) (your )?(ability|employment)|bound by (any|an) (agreement|contract)|agreement that (would )?(restrict|limit|prevent)/;
   // Returns: value | {value, review:true} | SKIP | ATTEST | undefined (unknown -> treat as a question)
   // ctx (optional, from the main pass): { splitAddress } = the form has separate address line / city / zip fields.
@@ -1504,7 +1561,7 @@
     // "Yes" itself can't be selected (shared/core.js).
     // Also a fixed "No" (sponsorship as visa types [J1, F1, None, Other]: "None").
     const FIXYES = (v, kind) => {
-      if ((v === "Yes" || v === "No") && ["radio", "dropdown", "checkgroup"].includes(f.type)) f.yesAlt = { what: kind, for: v, choose: (texts) => yesOption(kind, texts, p, v), detail: FIX_DETAIL[kind]?.[v] || "", not: CONTRA[v] };
+      if ((v === "Yes" || v === "No") && ["radio", "dropdown", "checkgroup"].includes(f.type)) f.yesAlt = { what: kind, for: v, choose: (texts) => yesOption(kind, texts, p, v), detail: FIX_DETAIL[kind]?.[v] || "", not: contraFor(kind, v) };
       return FIX(v);
     };
     // A rule's own Yes / No with its meaning (see meant()): never a bare "Yes" / "No" to the mapper.
@@ -1517,6 +1574,44 @@
     // drafted; yellow only when required. First, because they never fill anything (iCIMS HMSY: "If Yes,
     // when did you graduate?" would otherwise get the expected graduation date).
     const sec = norm(f.section || "");
+    // Follow-ups to a question answered No on this form (Halvard / Wrenford, embedded Greenhouse: "If yes, please provide
+    // your <company> employment details", "If Yes, please provide the name of the current ... employee", "If you replied
+    // yes to the question above, please provide details of non-compete ..."; and about a referrer: "Is the referrer aware
+    // they are being cited as a referral source?" got the how-did-you-hear list). The question they follow: for a
+    // referrer follow-up the nearest referral question above ("Were you referred by an employee?"), else the nearest
+    // choice field above that isn't itself a follow-up. Answered No (by a rule or by you): a required text box gets
+    // "N/A" (blue), an optional one stays blank, a choice field takes an N/A option when it has one; answered Yes or not
+    // yet = left for you, as before. Never learned for you, never Claude.
+    const YES_FOLLOW = /^if (yes|so)\b|^if you (answered|replied|responded|selected|chose|said|checked|indicated) (with )?yes\b/;
+    const isReferrer = REFERRER_Q.test(L);
+    const followsYes = YES_FOLLOW.test(L) || YES_FOLLOW.test(sec);
+    if (isReferrer || followsYes) {
+      const all = ctx.fieldValues?.() || [];
+      const i = all.findIndex((x) => x.c === f.c);
+      const above = (i > 0 ? all.slice(0, i) : []).reverse();
+      const isFollow = (x) => { const n = norm(x.label || ""); const xs = norm(x.section || ""); return YES_FOLLOW.test(n) || REFERRER_Q.test(n) || /^if\b/.test(n) || /^if\b/.test(xs) || (!!sec && xs === sec); };
+      const parent = isReferrer
+        ? above.find((x) => REFERRED_Q.test(norm(x.label || "")) && !REFERRER_Q.test(norm(x.label || "")))
+        : above.find((x) => ["radio", "dropdown", "checkgroup", "checkbox"].includes(x.type) && !isFollow(x));
+      const pv = norm(parent?.v || "");
+      const said = !parent ? "" : /^(no|none|n a|not applicable|never|i (have|am|was|do|did) not|i have never|i was never|i m not)\b/.test(pv) ? "no" : /^(yes|i (have|am|was|do|did))\b/.test(pv) ? "yes" : "";
+      const what = isReferrer ? "referrer follow-up" : "follow-up to a yes answer";
+      const key = "fup|" + f.label + "|" + sec;
+      const say = (m) => { if (!namedLogged.has(key)) { namedLogged.add(key); dbg(`${what}: ${m}: ${(sec ? sec + ": " : "") + f.label.slice(0, 80)}`); } };
+      const where = parent ? `the ${isReferrer ? "referral question" : "question"} above ("${parent.label.slice(0, 60)}") is "${parent.v || "(not answered yet)"}"` : `no ${isReferrer ? "referral question" : "question"} above it on this form`;
+      if (said === "no") {
+        // Optional, any type: left blank, as before (iCIMS's optional clearance level / service date dropdowns).
+        if (!f.required) { say(`${where} -> doesn't apply; optional, left blank`); return SKIP; }
+        if (f.type === "text" || f.type === "textarea") {
+          say(`${where} -> doesn't apply; "N/A" (required, blue)`);
+          return FIX("N/A");
+        }
+        say(`${where} -> doesn't apply; an N/A option if there is one, else left for you`);
+        return FIX({ steps: [["N/A", "Not applicable", "Does not apply", "Not referred", "I was not referred"]], what });
+      }
+      say(`${where} -> left ${f.required ? "for you" : "blank"}${said === "yes" ? "" : " (the answer above isn't a No)"}`);
+      return f.required ? NEEDS : SKIP;
+    }
     // "If 'other' above, please specify city and state" (Empirica), "If you selected Other, ...": the same,
     // except a how-did-you-hear "If other, please specify" after a generic category (the hear rule below).
     const FOLLOW = /^if (yes|so|other|you (graduated|answered yes|selected yes|(selected|chose|picked|answered|responded) (with )?other))\b|\bif (actively|formerly|currently|previously)( or (actively|formerly|currently|previously))? employed\b/;
@@ -2397,9 +2492,15 @@
     const placeCtx = /\b(located|based|live|living|reside|residing|residence|home|current|currently|today|now|present)\b/.test(L) || ctx.category === "residence" ||
       // "Please confirm your City and State" (Larchfield, Greenhouse: got the city alone from the short-label city rule).
       /\byour (city|town)\b/.test(L) || (cityWord && stateWord);
+    // The state you'd work from if hired, or live in (Ashby, live: "Which U.S. state would you primarily work from if
+    // hired?" was left for you): your address state, by meaning among the options (its name, abbreviation, "New York
+    // (NY)"), a text box the full name (the abbreviation when the box asks for one). A question about relocating is the
+    // relocation rules', as before; "Which states are you authorized to work in?" is work authorization (no "from").
+    const WORK_STATE = /\b(?:which|what) (?:u s |us |american )*(state|province)\b (?:would|will|do|are|could) you (?:primarily |mainly |mostly |plan to |intend to |expect to |be |most likely |likely )*(?:work|working) (?:from|out of)\b|\b(?:which|what) (?:u s |us |american )*(state|province)\b (?:do|would|will) you (?:currently |presently |primarily |permanently )*(?:live|reside|be living|be residing) in\b|\b(?:state|province) (?:you would|you will|you d|youd|would you) (?:primarily |mainly )?work from\b/;
+    const workStateKind = !/\brelocat/.test(L) && L.length <= 160 && WORK_STATE.test(L) ? "state" : "";
     const cityStateAsk = ["text", "textarea"].includes(f.type) && L.length <= 160 && !/\blocation\b/.test(L) && !/^(are|do|have|will|is|would|can|could|were) you\b/.test(L) &&
       ((cityWord && placeCtx) || (stateWord && /\b(state|province) (where|in which|you)\b|\b(your|current|home) (state|province)\b|\b(state|province) of residence\b/.test(L)) ||
-        (ctx.category === "residence" && /\b(city|town|state|province|where|based|located|reside|live)\b/.test(L)));
+        (ctx.category === "residence" && /\b(city|town|state|province|where|based|located|reside|live)\b/.test(L)) || !!workStateKind);
     // The same on a dropdown / radio (Vantora, Greenhouse: "Which U.S. State or Canadian Province do you reside in?" was
     // "classified residence: left for you"): "which / what state | province | country | city do you reside / live / are
     // you located in", "state / country of residence". The options are matched by meaning: the state as its name, its
@@ -2409,7 +2510,7 @@
     const resideWord = /\b(reside|residing|live|living|residence|resident)\b/.test(L);
     const placeChoiceKind = ["dropdown", "radio"].includes(f.type) && L.length <= 160 && !/\blocation\b/.test(L) && !/^(are|do|have|will|is|would|can|could|were) you\b/.test(L) &&
       ((L.match(/\b(?:which|what) (?:u s |us |canadian |american |home )*(state|province|country|city|town)\b.{0,60}\b(?:reside|residing|live|living|located|based)\b/) || L.match(/\b(state|province|country|city|town) of (?:current |your |primary )?residence\b/) || [])[1] || "");
-    const placeChoice = placeChoiceKind && (placeChoiceKind !== "city" && placeChoiceKind !== "town" ? placeChoiceKind : resideWord ? "city" : "");
+    const placeChoice = (["dropdown", "radio"].includes(f.type) && workStateKind) || placeChoiceKind && (placeChoiceKind !== "city" && placeChoiceKind !== "town" ? placeChoiceKind : resideWord ? "city" : "");
     if (cityStateAsk || placeChoice) {
       const others = /\b(employer|company|organi[sz]ation|school|university|college|office|headquarters|hq|job|position|role|contact|reference|relative|parent|spouse|manager|recruiter|born|birth|previous|prior|former|last)\b/.test(L);
       const st = STATE_ABBR[norm(p.state || "")] || p.state || "";
@@ -2436,13 +2537,15 @@
       // state. Street-address fields keep your real address (the short-label rules below).
       else {
         const ac = askCity(p);
-        v = want === "city and state" ? (ac.city && ac.st ? `${ac.city}, ${ac.st}` : "") : want === "city" ? ac.city : p.state || "";
+        // A state box asking for the abbreviation (maxlength 2, "abbreviation", "2-letter", "e.g. NY") gets it.
+        const abbr = want === "state" && ((+f.ctrl?.maxLength > 0 && +f.ctrl.maxLength <= 3) || /\b(abbreviation|abbrev|2 letter|two letter|e g [a-z]{2})\b/.test(`${L} ${norm(f.ctrl?.getAttribute?.("placeholder") || "")}`));
+        v = want === "city and state" ? (ac.city && ac.st ? `${ac.city}, ${ac.st}` : "") : want === "city" ? ac.city : abbr ? st : p.state || "";
         if (want !== "state") cityFrom = want === "city" ? ac.fromCity || ac.from : ac.from;
       }
       if (!namedLogged.has("citystate|" + f.label)) {
         namedLogged.add("citystate|" + f.label);
         const shownV = typeof v === "object" ? v.steps[0][0] : v;
-        dbg(`current city / state: ${others ? "the question asks for someone else's place (an employer's, a school's, a contact's), not where you live: left for you (never sent to Claude)" : v ? `"${shownV}" from ${cityFrom} (the question asks for the ${want}${typeof v === "object" ? ", matched by meaning among the options" : ""}), blue` : `your address has no ${want} in Options, left for you (never sent to Claude)`}: ${f.label.slice(0, 80)}`);
+        dbg(`${workStateKind && /\bwork\b/.test(L) ? "state you'd work from (your address state; the question isn't about relocating): " : ""}current city / state: ${others ? "the question asks for someone else's place (an employer's, a school's, a contact's), not where you live: left for you (never sent to Claude)" : v ? `"${shownV}" from ${cityFrom} (the question asks for the ${want}${typeof v === "object" ? ", matched by meaning among the options" : ""}), blue` : `your address has no ${want} in Options, left for you (never sent to Claude)`}: ${f.label.slice(0, 80)}`);
       }
       return v ? FIX(v) : NEEDS;
     }
@@ -2701,7 +2804,7 @@
     // Also "What brought you to this job posting?" (2Password; classified "referral" and left yellow), and a question
     // the classifier calls referral whose options are sources (LinkedIn, Indeed, a job board, the company website).
     const sourceOpts = (ctx.options || []).some((t) => /\b(linkedin|indeed|glassdoor|handshake|job board|company website|careers? (page|site)|social media)\b/i.test(t));
-    if (T(/how did you (hear|learn|find)|^(application |referral |candidate |lead |job )?source$|\b(referral|candidate|application|lead|job) source\b|\bsource of (application|referral)\b|\bhow you (first )?(heard|learned|found)\b|\bwhere did you find (this|the|our)\b|\bwhere did you (first )?(hear|learn|find out) (about )?(this|the|our|us)\b|\bwhat brought you (to )?(this|our|us|the)\b/) ||
+    if (!REFERRER_Q.test(L) && T(/how did you (hear|learn|find)|^(application |referral |candidate |lead |job )?source$|\b(referral|candidate|application|lead|job) source\b|\bsource of (application|referral)\b|\bhow you (first )?(heard|learned|found)\b|\bwhere did you find (this|the|our)\b|\bwhere did you (first )?(hear|learn|find out) (about )?(this|the|our|us)\b|\bwhat brought you (to )?(this|our|us|the)\b/) ||
       (ctx.category === "referral" && sourceOpts && ["dropdown", "radio", "checkgroup"].includes(f.type))) {
       const list = (/\|/.test(p.source || "") ? splitAlts(p.source) : [p.source, "Social Media", "Job Board"]).filter(Boolean);
       list.what = "how did you hear";
@@ -2756,7 +2859,7 @@
       const { url, shown, ownField } = linkUse();
       const cands = [
         ["GitHub", p.github, /\bgit ?hub\b/],
-        ["your website", p.website, /\b(personal )?(website|portfolio)\b/],
+        ["your website", p.website, new RegExp(/\b(personal )?website\b/.source + "|" + PORTFOLIO_LINK.source)],
         ["LinkedIn", p.linkedin, /\blinkedin\b/],
       ].filter(([, v]) => String(v || "").trim());
       const why = [];
@@ -2794,7 +2897,7 @@
     // Portfolio / website: your website, else GitHub as the substitute (blue), but never a link another field on this
     // form already holds or has its own field for (Vantora: "Portfolio" got GitHub next to "GitHub URL"). No unused
     // link: left blank (yellow only when required), never Claude.
-    if (!openP && !notLinkAsk && (M(/portfolio|personal website/) || /^(other |personal )?website( url| link)?$/.test(L))) {
+    if (!openP && !notLinkAsk && (M(/personal website/) || (L.length <= 70 && f.type !== "radio" && f.type !== "dropdown" && PORTFOLIO_LINK.test(L)) || /^(other |personal )?website( url| link)?$/.test(L))) {
       const { url, shown, ownField } = linkUse();
       const why = [];
       let v = "", from = "";

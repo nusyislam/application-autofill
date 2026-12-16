@@ -1,0 +1,242 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Analyst at Thistlewood Energy</title>
+<style>
+  body { font: 14px sans-serif; }
+  [role=listbox] { background: #fff; border: 1px solid #999; width: 320px; z-index: 5; }
+  [role=option] { padding: 4px; min-height: 20px; }
+  .ff { margin: 10px 0; }
+</style>
+<script>
+window.__logs = [];
+window.__errors = [];
+const origLog = console.log;
+console.log = (...a) => {
+  if (a[0] === "[autofill]") window.__logs.push(a.slice(1).map((x) => (typeof x === "string" ? x : x && x.nodeType ? "<" + x.tagName + ">" : JSON.stringify(x))).join(" "));
+  origLog(...a);
+};
+window.addEventListener("error", (e) => window.__errors.push("error: " + e.message + " @ " + (e.filename || "").split("/").pop() + ":" + e.lineno));
+window.addEventListener("unhandledrejection", (e) => window.__errors.push("rejection: " + (e.reason && e.reason.stack || e.reason)));
+// Workday learning for every field type (fictional Thistlewood Energy, fake data). The live case: "Opportunities are
+// available in our below business groups, please select ..." (a checkbox group; Claude guessed "Technology" at 0.6,
+// left yellow), answered by hand, and no learn line at all: the Workday listener returned on every checkbox change.
+window.AAF_TEST_URL = "https://thistlewood.wd5.myworkdayjobs.com/en-US/Careers/job/Houston-TX/Analyst_R100/apply";
+const STORE = {
+  profile: {
+    firstName: "Test", lastName: "Applicant", country: "United States of America", city: "Springfield", state: "New York", zip: "10001",
+    experiences: [{ title: "Engineering Intern", company: "Northwind" }],
+    applicationLocation: { search: "New York", matches: "New York, NY" },
+    answers: { workAuth: "Yes", sponsorship: "No", over18: "Yes", relocate: "Yes", citizen: "Yes", usPerson: "Yes" }, eeo: {}, api: { key: "test-key", model: "stub" },
+  },
+  settings: { useAI: true, learn: true, threshold: 0.75 },
+  learned: [],
+};
+let onMsg = null;
+window.__classifyCalls = [];
+// The learning classifier (Haiku, the background's only HTTP call here): everything is "general".
+window.__bgFetch = async (url, opts) => {
+  const body = JSON.parse(opts.body);
+  const m = String(body.messages[0].content).match(/<page_data name="questions">\n([\s\S]*?)\n<\/page_data>/);
+  const qs = m ? JSON.parse(m[1]) : [];
+  window.__classifyCalls.push(qs.map((q) => q.question.slice(0, 50)));
+  const text = JSON.stringify(qs.map((q) => ({ id: q.id, category: "general" })));
+  return { ok: true, status: 200, json: async () => ({ model: "stub-haiku", stop_reason: "end_turn", content: [{ type: "text", text }] }) };
+};
+window.chrome = {
+  storage: {
+    local: {
+      get: async (keys) => {
+        const ks = typeof keys === "string" ? [keys] : Array.isArray(keys) ? keys : Object.keys(keys || {});
+        const out = {};
+        for (const k of ks) if (STORE[k] !== undefined) out[k] = JSON.parse(JSON.stringify(STORE[k]));
+        return out;
+      },
+      set: async (o) => Object.assign(STORE, JSON.parse(JSON.stringify(o))),
+    },
+    onChanged: { addListener: () => {} },
+  },
+  runtime: { id: "test-extension", onMessage: { addListener: (fn) => (onMsg = fn) }, sendMessage: async (msg) => {
+    if (msg.type === "ASK_AI") {
+      window.__ai = (window.__ai || []).concat(msg.questions.map((q) => q.question.slice(0, 50)));
+      return { model: "stub", answers: msg.questions.map((q) => /business groups/i.test(q.question) ? { id: q.id, answer: "Technology", confidence: 0.6 } : { id: q.id, answer: null, confidence: 0 }) };
+    }
+    if (msg.type === "CLASSIFY_ASK") return { model: "stub-haiku", categories: msg.questions.map((q) => ({ id: q.id, category: "other" })) };
+    if (msg.type === "LEARN_SAVE" || msg.type === "CLASSIFY_LEARN") return window.__bgSend(msg);
+    if (msg.type === "MAP_MEANING") return { model: "stub-haiku", choice: null };
+    return {};
+  } },
+};
+window.__runFill = () => new Promise((res) => onMsg({ type: "FILL" }, {}, res));
+</script>
+</head>
+<body>
+<div data-automation-id="progressBar"></div>
+<h2>Application Questions</h2>
+<div class="ff" data-automation-id="formField-q1"><label>Opportunities are available in our below business groups, please select the ones you are interested in.<abbr>*</abbr></label>
+  <div><label><input type="checkbox" id="q1a"> Technology</label></div>
+  <div><label><input type="checkbox" id="q1b"> Operations</label></div>
+  <div><label><input type="checkbox" id="q1c"> Finance</label></div>
+  <div><label><input type="checkbox" id="q1d"> Risk &amp; Compliance</label></div></div>
+<div class="ff" data-automation-id="formField-q2"><label>Which programming language do you use most often?<abbr>*</abbr></label>
+  <button aria-haspopup="listbox" aria-expanded="false" data-opts="Select One|Python|Java|Go" id="q2">Select One</button></div>
+<fieldset class="ff" data-automation-id="formField-q3"><legend>Do you prefer working in pairs or alone?<abbr>*</abbr></legend>
+  <label><input type="radio" name="q3" id="q3a" value="pairs"> Pairs</label>
+  <label><input type="radio" name="q3" id="q3b" value="alone"> Alone</label></fieldset>
+<div class="ff" data-automation-id="formField-q4"><label for="q4">Which version control system do you use most?</label>
+  <input type="text" id="q4"></div>
+<div class="ff" data-automation-id="formField-q5"><label for="q5">Describe a project you are proud of.</label>
+  <textarea id="q5"></textarea></div>
+<div class="ff" data-automation-id="formField-q6"><label><input type="checkbox" id="q6"> Send me job alerts for similar roles</label></div>
+<div class="ff" data-automation-id="formField-q7"><label>When did you complete your most recent certification?</label>
+  <input data-automation-id="dateSectionMonth-input" id="q7m" placeholder="MM">
+  <input data-automation-id="dateSectionDay-input" id="q7d" placeholder="DD">
+  <input data-automation-id="dateSectionYear-input" id="q7y" placeholder="YYYY"></div>
+<div class="ff" data-automation-id="formField-q8"><label>Which industries have you worked in?</label>
+  <div data-automation-id="selectedItemList" id="q8chips"></div>
+  <div data-automation-id="multiselectInputContainer"><input type="text" id="q8" placeholder="Search"></div>
+  <span data-automation-id="promptIcon"></span></div>
+<div id="portal"></div>
+<pre id="out"></pre>
+
+<script>
+// ---- Workday-like dropdowns (popups in a portal, linger 600 ms) and a search prompt adding chips.
+let open = null;
+const closePopup = () => {
+  if (!open) return;
+  const { btn, lb } = open;
+  btn.setAttribute("aria-expanded", "false");
+  setTimeout(() => lb.remove(), 600);
+  open = null;
+};
+for (const btn of document.querySelectorAll("button[aria-haspopup=listbox]")) {
+  btn.addEventListener("click", () => {
+    if (open && open.btn === btn) return closePopup();
+    closePopup();
+    const lb = document.createElement("div"); lb.setAttribute("role", "listbox");
+    open = { btn, lb };
+    btn.setAttribute("aria-expanded", "true");
+    for (const t of btn.dataset.opts.split("|")) {
+      const o = document.createElement("div"); o.setAttribute("role", "option"); o.textContent = t;
+      o.addEventListener("click", () => { btn.textContent = t; if (open && open.btn === btn) closePopup(); });
+      lb.appendChild(o);
+    }
+    document.getElementById("portal").prepend(lb);
+  });
+}
+document.addEventListener("keydown", (e) => { if (e.key === "Escape") closePopup(); });
+const prompt = document.getElementById("q8");
+prompt.addEventListener("click", () => {
+  if (document.getElementById("q8list")) return;
+  const lb = document.createElement("div"); lb.setAttribute("role", "listbox"); lb.id = "q8list";
+  lb.setAttribute("data-automation-id", "activeListContainer");
+  for (const t of ["Energy", "Retail", "Healthcare"]) {
+    const o = document.createElement("div"); o.setAttribute("role", "option"); o.setAttribute("data-automation-id", "menuItem");
+    const p = document.createElement("div"); p.setAttribute("data-automation-id", "promptOption"); p.textContent = t; o.appendChild(p);
+    o.addEventListener("click", () => {
+      const chip = document.createElement("div"); chip.setAttribute("data-automation-id", "selectedItem"); chip.textContent = t;
+      document.getElementById("q8chips").appendChild(chip);
+    });
+    lb.appendChild(o);
+  }
+  document.getElementById("portal").appendChild(lb);
+});
+</script>
+<!--SCRIPTS-->
+<!--BACKGROUND-->
+<script>
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const Q = { q1: "business groups", q2: "programming language", q3: "pairs or alone", q4: "version control", q5: "project you are proud", q6: "job alerts", q7: "recent certification", q8: "industries" };
+const val = (c) => {
+  const boxes = [...c.querySelectorAll("input[type=checkbox]")];
+  if (boxes.length > 1) return boxes.filter((b) => b.checked).map((b) => b.parentNode.textContent.trim()).join(" | ") || "(none)";
+  if (boxes.length) return boxes[0].checked ? "checked" : "unchecked";
+  const r = c.querySelector("input[type=radio]:checked"); if (c.querySelector("input[type=radio]")) return r ? r.parentNode.textContent.trim() : "(none)";
+  const b = c.querySelector("button"); if (b) return b.textContent;
+  const chips = [...c.querySelectorAll("[data-automation-id=selectedItem]")]; if (c.querySelector("[data-automation-id=multiselectInputContainer]")) return chips.map((x) => x.textContent).join(" | ") || "(none)";
+  if (c.querySelector("[data-automation-id^=dateSection]")) return [...c.querySelectorAll("input")].map((i) => i.value).join("/");
+  return (c.querySelector("input, textarea") || {}).value || "";
+};
+const fields = (tag) => [...document.querySelectorAll("[data-automation-id^=formField]")].map((c) =>
+  tag + (c.querySelector("legend, label").textContent.replace(/\*$/, "").trim().slice(0, 60)) + " = " + JSON.stringify(val(c)) + " mark=" + (c.dataset.wdaf || "-"));
+const learnedLines = (tag) => (STORE.learned || []).map((x) => tag + x.q.slice(0, 60) + " = " + JSON.stringify(x.a) + " type=" + x.type + " company=" + (x.company || "-") + (x.pending ? " pending" : " approved"));
+const reset = () => {
+  for (const c of document.querySelectorAll("[data-automation-id^=formField]")) {
+    c.querySelectorAll("input[type=checkbox], input[type=radio]").forEach((i) => (i.checked = false));
+    c.querySelectorAll("input[type=text], textarea, [data-automation-id^=dateSection]").forEach((i) => (i.value = ""));
+    const b = c.querySelector("button"); if (b) b.textContent = "Select One";
+    delete c.dataset.wdaf;
+  }
+  document.getElementById("q8chips").innerHTML = "";
+  document.getElementById("portal").innerHTML = "";
+};
+const change = (el, v) => { el.value = v; el.dispatchEvent(new Event("input", { bubbles: true })); el.dispatchEvent(new Event("change", { bubbles: true })); };
+const out = [];
+setTimeout(async () => {
+  // The rule for "our" / "we" (shared/learnrules.js employerSelfRef), on its own.
+  const R = globalThis.AAF_LEARN_RULES;
+  for (const q of ["Opportunities are available in our below business groups, please select", "Which of our teams would you most like to join?", "Why do you want to join us?", "Where do we fit in your search?",
+    "Tell us about yourself.", "Please let us know your availability.", "Are you a US citizen?", "Are you authorized to work in the U.S.?", "Which programming language do you use most often?", "Is there anything else you would like to share with us?"])
+    out.push("FIELD our-rule: " + q.slice(0, 55) + " = " + (R.employerSelfRef ? R.employerSelfRef(q) : "(no rule)"));
+  let stats1, stats2, stats3;
+  try { stats1 = await window.__runFill(); } catch (e) { window.__errors.push("run 1: " + e.stack); }
+  const after1 = fields("FIELD fill 1: ");
+  const logs1 = window.__logs.splice(0);
+  await sleep(400);
+  // You answer every field by hand (the page's own events; AAF_TEST_TRUSTED_EVENTS lets a test page's events count).
+  window.AAF_TEST_TRUSTED_EVENTS = true;
+  try {
+    document.getElementById("q1a").click(); await sleep(600);
+    document.getElementById("q1d").click(); await sleep(2600);
+    document.getElementById("q2").click(); await sleep(60);
+    [...document.querySelectorAll("#portal [role=option]")].find((o) => o.textContent === "Python").click(); await sleep(900);
+    document.getElementById("q3a").click(); await sleep(500);
+    change(document.getElementById("q4"), "Git"); await sleep(300);
+    change(document.getElementById("q5"), "I built a small tool that sorts recipes by the ingredients in my kitchen."); await sleep(300);
+    document.getElementById("q6").click(); await sleep(300);
+    change(document.getElementById("q7m"), "05"); change(document.getElementById("q7d"), "01"); change(document.getElementById("q7y"), "2026"); await sleep(500);
+    document.getElementById("q8").click(); await sleep(100);
+    [...document.querySelectorAll("#q8list [role=option]")].find((o) => o.textContent === "Energy").click(); await sleep(500);
+    [...document.querySelectorAll("#q8list [role=option]")].find((o) => o.textContent === "Retail").click(); await sleep(2600);
+  } catch (e) { window.__errors.push("answer: " + e.stack); }
+  await sleep(800);
+  const answered = fields("FIELD answered: ");
+  const learned1 = learnedLines("FIELD learned: ");
+  const logs2 = window.__logs.splice(0);
+  // Every field ends with a learn line: sent to the background, or skipped with why.
+  for (const [id, k] of Object.entries(Q)) {
+    const l = logs2.filter((x) => /^learn: /.test(x) && x.toLowerCase().includes(k));
+    const kind = l.find((x) => / sent to background /.test(x)) ? "sent" : (l.find((x) => /^learn: skipped/.test(x)) || "").replace(/:\s[^:]*$/, "") || "NONE";
+    out.push("FIELD learn trace " + id + " (" + k + "): " + kind);
+  }
+  const sends = logs2.filter((x) => /business groups/.test(x) && / sent to background /.test(x)).length;
+  // You approve them in Options; a second application at the same company.
+  for (const x of STORE.learned || []) delete x.pending;
+  reset();
+  try { stats2 = await window.__runFill(); } catch (e) { window.__errors.push("run 2: " + e.stack); }
+  const after2 = fields("FIELD fill 2 (same company): ");
+  const logs3 = window.__logs.splice(0);
+  // An application at another company.
+  reset();
+  document.title = "Analyst at Brackenridge Foods";
+  window.AAF_TEST_URL = "https://brackenridge.wd1.myworkdayjobs.com/en-US/Jobs/job/Austin-TX/Analyst_R200/apply";
+  try { stats3 = await window.__runFill(); } catch (e) { window.__errors.push("run 3: " + e.stack); }
+  const after3 = fields("FIELD fill 3 (other company): ");
+  document.getElementById("out").textContent = "@@BEGIN\n" + [
+    "STATS fill 1 " + JSON.stringify(stats1), "STATS fill 2 " + JSON.stringify(stats2), "STATS fill 3 " + JSON.stringify(stats3),
+    "AI " + JSON.stringify(window.__ai || []), "CLASSIFY_LEARN " + JSON.stringify(window.__classifyCalls),
+    ...window.__errors.map((e) => "ERR " + e),
+    ...logs1.map((l) => "LOG fill 1: " + l),
+    ...logs2.map((l) => "LOG answers: " + l),
+    ...logs3.map((l) => "LOG fill 2: " + l),
+    ...window.__logs.map((l) => "LOG fill 3: " + l),
+    ...(window.__bgLogs || []).map((l) => "BGLOG " + l),
+    ...out, ...after1, ...answered, ...learned1, "FIELD learned count: " + (STORE.learned || []).length,
+    "FIELD business groups sends: " + sends,
+    ...after2, ...after3,
+  ].join("\n") + "\n@@END";
+}, 500);
+</script>
+</body>
+</html>
