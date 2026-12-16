@@ -1206,3 +1206,26 @@ greenhouse-followups :: learned: Have you interviewed with Wrenford Capital, its
 greenhouse-followups :: learned: If Yes, please provide the name of the current Halvard or Wr => company=wrenford capital
 greenhouse-followups :: learn trace its affiliates or any of its portfol => sent
 greenhouse-followups :: !LOG => skipped (link field)
+icims-resume-replace-reload :: First Name = => "Test"
+icims-resume-replace-reload :: Email = => "test@example.com"
+icims-resume-replace-reload :: !LOG => not uploading again
+icims-resume-replace-reload :: Resume fill1 = => is on file (first fill of this job); replacing it with TestApplicantResume.pdf
+icims-resume-replace-reload :: Resume fill2 = => replaced resume on file (Resume202601050915.pdf) with TestApplicantResume.pdf
+icims-resume-replace-reload :: Resume fill3 = => kept \"Resume202612160101.pdf\" (replaced by Application Autofill earlier for this job)
+icims-resume-replace-reload :: Resume fill4 = => your resume in Options changed since it was replaced for this job
+icims-resume-replace-reload :: Resume fill5 = => replaced resume on file (Resume202612160101.pdf) with TestApplicantResume.pdf
+icims-resume-replace-reload :: Resume fill6 = => replaced by Application Autofill earlier for this job
+icims-resume-replace-reload :: Resume fill8 = => neither the file input nor the page shows it, and iCIMS still has \"Resume202601050915.pdf\" on file; left for you
+icims-resume-replace-reload :: Resume fill9 = => no job id in this page's URL
+icims-resume-replace :: First Name = => "Test"
+icims-resume-replace :: Email = => "test@example.com"
+icims-resume-replace :: !LOG => not uploading again
+icims-resume-replace :: !LOG => the file name never appeared
+icims-resume-replace :: Resume fill1 = => resume: chosen TestApplicantResume.pdf; iCIMS uploads it when you continue
+icims-resume-replace :: Resume fill2 = => resume: kept TestApplicantResume.pdf (chosen earlier; iCIMS uploads it when you continue)
+icims-resume-replace :: Resume fill3 = => kept \"Resume202612160101.pdf\" (replaced by Application Autofill earlier for this job)
+icims-resume-replace :: Resume fill4 = => your resume in Options changed since it was replaced for this job
+icims-resume-replace :: Resume fill4 = => resume: chosen TestApplicantResume.pdf; iCIMS uploads it when you continue
+icims-resume-replace :: Resume fill5 = => (chosen earlier; iCIMS uploads it when you continue)
+icims-resume-replace :: Resume fill6 = => neither the file input nor the page shows it
+icims-resume-replace :: Resume fill7 = => no job id in this page's URL

@@ -1,0 +1,201 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Data Analyst - Candidate Profile - Example Careers</title>
+<style>
+  body { font: 14px sans-serif; }
+  td { padding: 4px; vertical-align: top; }
+  fieldset { margin: 10px 0; }
+  .iCIMS_NoDisplay { display: none; }
+  .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+  .select2-container { display: inline-block; border: 1px solid #999; min-width: 200px; padding: 2px; }
+</style>
+<script>
+window.__logs = [];
+window.__errors = [];
+const origLog = console.log;
+console.log = (...a) => {
+  if (a[0] === "[autofill]") window.__logs.push(a.slice(1).map((x) => (typeof x === "string" ? x : x && x.nodeType ? "<" + x.tagName + ">" : JSON.stringify(x))).join(" "));
+  origLog(...a);
+};
+window.addEventListener("error", (e) => window.__errors.push("error: " + e.message + " @ " + (e.filename || "").split("/").pop() + ":" + e.lineno));
+window.addEventListener("unhandledrejection", (e) => window.__errors.push("rejection: " + (e.reason && e.reason.stack || e.reason)));
+const STORE = {
+  profile: {
+    firstName: "Test", lastName: "Applicant", email: "test@example.com", phone: "6465550100",
+    country: "United States of America", city: "Springfield",
+    experiences: [
+      { title: "Engineering Intern", company: "Examplecorp", location: "Riverton, NJ", startMonth: "6", startYear: "2026", endMonth: "8", endYear: "2026" },
+      { title: "Software Intern", company: "Samplesoft", location: "", startMonth: "6", startYear: "2024", endMonth: "10", endYear: "2024" },
+    ],
+    education: [{ school: "Lakeview University", schoolAliases: "LSU Lakeview University", degreeOptions: "Bachelor of Engineering | BEng\nBachelor's Degree", field: "Computer Engineering", endYear: "2027" }],
+    expectedGraduation: "05/2027",
+    answers: { workAuth: "Yes", sponsorship: "No", over18: "Yes", previousEmployers: "Examplecorp" },
+    eeo: { gender: "Female", veteran: "I am not a protected veteran|I am not a veteran|not a veteran", disability: "No, I do not have a disability|No" },
+    api: { key: "test-key", model: "stub" },
+  },
+  settings: { useAI: true, learn: true, threshold: 0.75 },
+  learned: [],
+  resumeFile: { name: "TestApplicantResume.pdf", type: "application/pdf", dataUrl: "data:application/pdf;base64,JVBERi0xLjQKJSBmaXJzdA==" },
+};
+window.AAF_TEST_URL = "https://careers-example.icims.com/jobs/4321/data-analyst/candidate?in_iframe=1";
+try { for (const k of Object.keys(sessionStorage)) if (/^aaf-/.test(k)) sessionStorage.removeItem(k); } catch {}
+let onMsg = null;
+// Location settings have no default in Options: the New York values these tests were written with (settings a fixture
+// sets itself are kept; a blank search took the old default search, and the default list when the list was blank too).
+{ const P = STORE.profile, AL = (P.applicationLocation ||= {}), A = (P.answers ||= {}), blank = !String(AL.search || "").trim();
+  if (blank) AL.search = "New York";
+  if (blank && !String(AL.matches || "").trim()) AL.matches = "New York City, New York, United States | New York, New York, United States | New York, NY, United States | New York, NY | New York City | New York, NY, USA | New York, USA";
+  if (!String(A.officeMetro || "").trim()) A.officeMetro = "New York City | NYC | New York, NY | New York, New York | Manhattan | Brooklyn | Queens | Bronx | Staten Island | Long Island | Jersey City | Hoboken | Newark | Westchester | Stamford"; }
+window.chrome = {
+  storage: {
+    local: {
+      get: async (keys) => {
+        const ks = typeof keys === "string" ? [keys] : Array.isArray(keys) ? keys : Object.keys(keys || {});
+        const out = {};
+        for (const k of ks) if (STORE[k] !== undefined) out[k] = JSON.parse(JSON.stringify(STORE[k]));
+        return out;
+      },
+      set: async (o) => Object.assign(STORE, o),
+    },
+    onChanged: { addListener: () => {} },
+  },
+  runtime: {
+    id: "test-extension",
+    onMessage: { addListener: (fn) => (onMsg = fn) },
+    sendMessage: async (msg) => {
+      if (msg.type === "DRAFT") {
+        window.__draft = msg;
+        return { model: "stub-draft-model", included: { linkedinChars: 0, resumeChars: 0, notesChars: 0, descriptionChars: 0 }, answers: msg.questions.map((q) => ({ id: q.id, answer: "A draft answer from my real background." })) };
+      }
+      if (msg.type === "ASK_AI") {
+        window.__aiPayload = msg.questions;
+        return { model: "stub-model", answers: msg.questions.map((q) => ({ id: q.id, answer: "Test Applicant", confidence: 0.99 })) };
+      }
+      return {};
+    },
+  },
+};
+window.__runFill = () => new Promise((res) => onMsg({ type: "FILL" }, {}, res));
+</script>
+</head>
+<body>
+<!-- iCIMS resume on record, a tenant that uploads at once and reloads the frame (the real section, git-ignored
+     icims-onfile-raw.html / icims-replace-raw.html, with fake names): iCIMS keeps the last resume and renames uploads to a
+     timestamp ("Resume202601050915.pdf"). Stand-ins: toggleDeleteImageCF shows the upload buttons (as after clicking
+     "Replace Resume" on the real page); icims_setFileFieldValue records the upload and fires pagehide 300 ms later (the
+     frame reloads with the parsed resume); between fills the test script "reloads" the section with the name iCIMS gives
+     the new upload. The upload-on-Next tenant: icims-resume-replace.html. -->
+<div class="iCIMS_MainWrapper">
+<form id="profileForm" onsubmit="event.preventDefault()">
+  <div class="iCIMS_TableRow"><div class="iCIMS_InfoField iCIMS_TableCell">First Name *</div><div class="iCIMS_InfoData iCIMS_TableCell"><input name="PersonProfileFields.FirstName" id="PersonProfileFields.FirstName"></div></div>
+  <div class="iCIMS_TableRow"><div class="iCIMS_InfoField iCIMS_TableCell">Email *</div><div class="iCIMS_InfoData iCIMS_TableCell"><input name="PersonProfileFields.Email" id="PersonProfileFields.Email"></div></div>
+  <div id="resumeHolder"><div role="group">
+<h2 class="iCIMS_SubHeader iCIMS_SubHeader_Candidate">Resume</h2>
+
+<div class="iCIMS_ProfileFormTable iCIMS_Table">
+
+
+
+
+
+
+
+
+
+
+
+
+<div class="iCIMS_EvenRow iCIMS_TableRow iCIMS_FieldRow_PortalProfileFields.Resume ">
+<div class="iCIMS_InfoField iCIMS_InfoField_Candidate iCIMS_Resume iCIMS_TableCell"><label tabindex="-1" id="label_PortalProfileFields.Resume_File" for="PortalProfileFields.Resume_File">Please upload your resume (Max size: 5 MB)</label><span class="Field_Required"><span class="Field_RequiredStar">* </span></span></div>
+<div class="iCIMS_InfoData iCIMS_InfoData_Candidate iCIMS_Resume iCIMS_TableCell"><div id="PortalProfileFields.Resume_Loading" class="iCIMS_NoDisplay iCIMS_loadingImageResume"><div class="iCIMS_loadingImageResumeText">Parsing resume, please wait...</div></div><div class="iCIMS_ResumeContentDiv" id="PortalProfileFields.Resume_Content"><input id="PortalProfileFields.Resume" name="PortalProfileFields.Resume" type="hidden" value="false" isimage="false"><input id="PortalProfileFields.Resume_FileName" name="PortalProfileFields.Resume_FileName" type="hidden" value="Resume202601050915.pdf"><div id="PortalProfileFields.Resume_CurrentFile"><div id="PortalProfileFields.Resume_FileNameLabel" class="iCIMS_CurrentFile"><span><a href="https://careers-example.icims.com/jobs/file?fileId=10001&amp;isAttach=1&amp;isResume=1&amp;hashed=1" target="_blank" onclick="return doVirusScan('https://careers-example.icims.com/jobs/file?fileId=10001&amp;isAttach=1&amp;isResume=1&amp;hashed=1', this)">Resume202601050915.pdf</a></span><span class="iCIMS_NoDisplay iCIMS_CurrentFileIcon" id="PortalProfileFields.Resume_CurrentFileIcon"></span></div><div id="PortalProfileFields.Resume_DeleteButtonSpan" class="iCIMS_FileUploadDeleteButtonContainer "><button id="PortalProfileFields.Resume_Button" type="button" class="small iCIMS_Button iCIMS_DeleteButton iCIMS_SecondaryButton" onclick="pageDirtyFlag=true; toggleDeleteImageCF('PortalProfileFields.Resume', true)">Replace Resume</button></div><div class="iCIMS_CurrentFileIcon"><span class="iCIMS_NoDisplay" id="PortalProfileFields.Resume_NoDisplay_CurrentFileIcon"></span></div></div><div id="PortalProfileFields.Resume_UploadButtons" class="upload-buttons iCIMS_NoDisplay"><div class="iCIMS_FileUploadButtonBlock PortalProfileFields.Resume_local_ButtonContainer localButton "><div tabindex="0" class="iCIMS_FileFieldButton iCIMS_SecondaryButton iCIMS_resumeUpload" onkeydown="if (event.code === 13 || event.keyCode === 13 || event.code === 32 || event.keyCode === 32) { this.onclick(); event.stopPropagation(); event.preventDefault(); }" onclick="var input = document.getElementById('PortalProfileFields.Resume_File'); if (input) {input.click();}" onfocus="this.setAttribute('role','button');" onblur="this.removeAttribute('role')"><label for="PortalProfileFields.Resume_File" id="label_for_PortalProfileFields.Resume_File" aria-hidden="true" class="iCIMS_508_Label">My Computer (Opens new window)</label><input type="file" id="PortalProfileFields.Resume_File" name="PortalProfileFields.Resume_File" tabindex="-1" aria-labelledby="label_for_PortalProfileFields.Resume_File label_PortalProfileFields.Resume_File" onclick="event.stopPropagation();" onchange="pageDirtyFlag=true;icims_setFileFieldValue('PortalProfileFields.Resume', document.getElementById('PortalProfileFields.Resume_File').value, '', '', false, 'local');" aria-required="true" i_required="true" onfocus="$(this).parent().addClass('focused');" onblur="$(this).parent().removeClass('focused');" validtypes="text/html,image/tiff,text/plain,application/pdf,image/tiff,application/rtf,application/msword,text/html,application/vnd.oasis.opendocument.text,application/vnd.openxmlformats-officedocument.wordprocessingml.document"><span id="PortalProfileFields.Resume_File_Status" class="sr-only" role="status" aria-live="polite" aria-atomic="true"></span><span class="iCIMS_FileFieldIcon"><span class="icims-file-upload glyphicons glyphicons-folder-open"></span><span class="iCIMS_NoDisplay glyphicons glyphicons-folder-open" id="PortalProfileFields.Resume_local_icon"></span></span><span aria-hidden="true" class="iCIMS_FileFieldText">My Computer</span></div></div><div class="iCIMS_FileUploadButtonBlock PortalProfileFields.Resume_googleDrive_ButtonContainer"><label for="PortalProfileFields.Resume_googleDrive" id="label_for_PortalProfileFields.Resume_googleDrive" aria-hidden="true" class="iCIMS_508_Label">Google Drive (Opens new window)</label><button type="button" aria-labelledby="label_for_PortalProfileFields.Resume_googleDrive label_PortalProfileFields.Resume_File" class="iCIMS_FileFieldButton iCIMS_SecondaryButton iCIMS_googleDriveButton" onclick="var screenLeft=((screen.width-450)/2);var screenTop=((screen.height-450)/2);var args='status=yes, toolbar=no, location=no, menubar=no, directories=no, resizable=yes, scrollbars=yes, height=450, width=450, left=' + screenLeft + ',top=' + screenTop; window.open('https://provider.icims.com/v1/rest/identity/authenticate/google?originUrl=https%3A%2F%2Fcareers-example.icims.com%2Fjobs%2Flogin%3FsocialLogin%3D1%26googleDrive%3D1%26fileElem%3DPortalProfileFields.Resume%26isImage%3Dfalse&amp;popupOriginUrl=https%3A%2F%2Fcareers-example.icims.com%2Fjobs%2Flogin%3FsocialLogin%3D1%26googleDrive%3D1%26fileElem%3DPortalProfileFields.Resume%26isImage%3Dfalse&amp;jwtEnabled=true', 'socialLogin', args); return false;"><span class="iCIMS_FileFieldIcon">  <span class="icims-file-upload social social-google-drive"></span> </span><span class="iCIMS_FileFieldText" aria-hidden="true">Google Drive</span><span class="iCIMS_NoDisplay social social-google-drive" id="PortalProfileFields.Resume_googleDrive_icon"></span></button></div><div class="iCIMS_FileUploadButtonBlock PortalProfileFields.Resume_dropBox_ButtonContainer"><label for="PortalProfileFields.Resume_dropBox" id="label_for_PortalProfileFields.Resume_dropBox" aria-hidden="true" class="iCIMS_508_Label">Dropbox (Opens new window)</label><button type="button" aria-labelledby="label_for_PortalProfileFields.Resume_dropBox label_PortalProfileFields.Resume_File" class="iCIMS_FileFieldButton iCIMS_SecondaryButton iCIMS_dropboxButton" onclick="Dropbox.choose({linkType: 'direct', success: function(files) { icims_setFileFieldValueFromUrl('PortalProfileFields.Resume', files[0].name, files[0].link, files[0].thumbnails['200x200'], 'dropbox'); }});; return false;"><span class="iCIMS_FileFieldIcon"><span class="icims-file-upload social social-dropbox"></span></span><span class="iCIMS_FileFieldText" aria-hidden="true">Dropbox</span><span class="iCIMS_NoDisplay social social-dropbox" id="PortalProfileFields.Resume_dropbox_icon"></span></button></div><div class="iCIMS_FileUploadButtonBlock PortalProfileFields.Resume_oneDrive_ButtonContainer"><label for="PortalProfileFields.Resume_oneDrive" id="label_for_PortalProfileFields.Resume_oneDrive" aria-hidden="true" class="iCIMS_508_Label">OneDrive (Opens new window)</label><button type="button" aria-labelledby="label_for_PortalProfileFields.Resume_oneDrive label_PortalProfileFields.Resume_File" class="iCIMS_FileFieldButton iCIMS_SecondaryButton iCIMS_oneDriveButton" onclick="launchOneDrivePopup('https://provider.icims.com/onedrive/redirect?popup=1&amp;app_key=00000000-0000-0000-0000-000000000000&amp;fileElem=PortalProfileFields.Resume'); return false;"><span class="iCIMS_FileFieldIcon"><span class="icims-file-upload social social-windows"></span></span><span class="iCIMS_FileFieldText" aria-hidden="true">OneDrive</span><span class="iCIMS_NoDisplay social social-windows" id="PortalProfileFields.Resume_onedrive_icon"></span></button></div></div><input type="hidden" id="PortalProfileFields.Resume_URL" name="PortalProfileFields.Resume_URL"></div></div>
+</div>
+
+
+
+
+
+
+
+
+</div>
+</div></div>
+  <button type="submit" id="next">Submit Profile</button>
+</form>
+</div>
+<pre id="out"></pre>
+<script>
+window.__uploads = [];
+window.__replaceClicks = 0;
+const B = "PortalProfileFields.Resume";
+const el = (s) => document.getElementById(B + s);
+const SECTION = document.getElementById("resumeHolder").innerHTML;
+function toggleDeleteImageCF(base, on) {
+  window.__replaceClicks++;
+  el("_CurrentFile").classList.add("iCIMS_NoDisplay");
+  el("_FileNameLabel").classList.add("iCIMS_NoDisplay");
+  el("_DeleteButtonSpan").classList.add("iCIMS_NoDisplay");
+  el("_UploadButtons").classList.remove("iCIMS_NoDisplay");
+  el("").value = "true";
+  el("_File_Status").textContent = "File removed successfully.";
+}
+function icims_setFileFieldValue(base, value) {
+  const f = el("_File").files[0];
+  window.__uploads.push(f ? f.name + " (" + f.size + " bytes)" : value);
+  setTimeout(() => window.dispatchEvent(new Event("pagehide")), 300);
+}
+// The reloaded frame: the section as iCIMS renders it, with the name it gave the file on record.
+window.__reload = (name) => {
+  document.getElementById("resumeHolder").innerHTML = SECTION.split("Resume202601050915.pdf").join(name);
+};
+var pageDirtyFlag = false;
+</script>
+<!--SCRIPTS-->
+<script>
+const state = () => "on record " + JSON.stringify(el("_FileName").value) + ", shown " + JSON.stringify(el("_CurrentFile").classList.contains("iCIMS_NoDisplay") ? "" : el("_FileNameLabel").innerText.trim()) + ", input " + JSON.stringify(el("_File").files[0]?.name || "") + ", upload buttons " + (el("_UploadButtons").classList.contains("iCIMS_NoDisplay") ? "hidden" : "shown") + ", uploads " + JSON.stringify(window.__uploads.splice(0)) + ", Replace clicks " + window.__replaceClicks + ", remembered " + JSON.stringify(STORE.icimsResumeReplaced ? Object.fromEntries(Object.entries(STORE.icimsResumeReplaced).map(([k, v]) => [k, v.name + " as " + v.onFile])) : null);
+setTimeout(async () => {
+  const out = [];
+  const res = [];
+  const run = async (n) => {
+    let stats;
+    try { stats = await window.__runFill(); } catch (e) { window.__errors.push("run " + n + ": " + e.stack); }
+    out.push("STATS" + n + " " + JSON.stringify(stats));
+    const logs = window.__logs.splice(0);
+    out.push(...logs.map((l) => "LOG fill" + n + ": " + l));
+    out.push("STATE fill" + n + ": " + state());
+    res.push("Resume fill" + n + " = " + JSON.stringify(logs.filter((l) => /resume/i.test(l) && !/continues on the reloaded/.test(l)).join(" / ")));
+    await new Promise((r) => setTimeout(r, 400));
+  };
+  // Job 4321: replaced, verified after the reload, then kept.
+  await run(1);
+  window.__reload("Resume202612160101.pdf");
+  await run(2);
+  await run(3);
+  // A new resume in Options (same name, other content): replaced once more.
+  STORE.resumeFile = { name: "TestApplicantResume.pdf", type: "application/pdf", dataUrl: "data:application/pdf;base64,JVBERi0xLjQKJSBzZWNvbmQgdmVyc2lvbg==" };
+  await run(4);
+  window.__reload("Resume202612160202.pdf");
+  await run(5);
+  await run(6);
+  // Job 9999: the upload doesn't change the file on record (still the old name after the reload): left for you.
+  window.AAF_TEST_URL = "https://careers-example.icims.com/jobs/9999/data-engineer/candidate?in_iframe=1";
+  window.__reload("Resume202601050915.pdf");
+  await run(7);
+  window.__reload("Resume202601050915.pdf");
+  await run(8);
+  // No job id in the URL: left as is.
+  window.AAF_TEST_URL = "https://careers-example.icims.com/jobs/candidate?in_iframe=1";
+  sessionStorage.removeItem("aaf-icims-resume-pending");
+  await run(9);
+  const fields = [...document.querySelectorAll("#profileForm > .iCIMS_TableRow")].map((r) => r.querySelector(".iCIMS_InfoField").textContent.replace("*", "").trim() + " = " + JSON.stringify(r.querySelector("input").value));
+  document.getElementById("out").textContent = "@@BEGIN\n" + [
+    ...window.__errors.map((e) => "ERR " + e),
+    ...out,
+    ...fields.map((f) => "FIELD " + f),
+    ...res.map((f) => "FIELD " + f),
+  ].join("\n") + "\n@@END";
+}, 500);
+</script>
+</body>
+</html>

@@ -207,8 +207,15 @@
 
   // ----------------------------------------------------------- resume
   // On file already: the name shown next to "Replace Resume" (`#<field>_FileNameLabel`).
+  // While replacing the file on record: uploaded = the hidden `<field>_FileName` no longer holds the old name.
   function uploadedCheck(input, name) {
     const base = (input.id || input.name || "").replace(/_File$/, "");
+    if (replacing && replacing.base === base) {
+      const now = (byId(base + "_FileName")?.value || "").trim();
+      if (now && now !== replacing.old) return now;
+      const c = chosen(base, replacing.name);
+      return c.input && c.shown ? replacing.name : false;
+    }
     const lab = byId(base + "_FileNameLabel");
     const shown = lab && visible(lab) ? text(lab) : "";
     if (shown) return shown;
@@ -221,13 +228,159 @@
   const beforeUpload = () => {
     try {
       sessionStorage.setItem(CONT, String(Date.now()));
+      if (replacing) sessionStorage.setItem(PEND, JSON.stringify({ ...replacing, at: Date.now() }));
     } catch {}
   };
-  const afterUploadSettled = () => {
+  const afterUploadSettled = async () => {
     try {
       sessionStorage.removeItem(CONT);
+      sessionStorage.removeItem(PEND);
+    } catch {}
+    const r = replacing;
+    replacing = null;
+    if (!r) return null;
+    const now = (byId(r.base + "_FileName")?.value || "").trim();
+    if (now && now !== r.old) {
+      await saveRec(r.key, { sig: r.sig, name: r.name, onFile: now, at: Date.now() });
+      dbg(`replaced resume on file (${r.old}) with ${r.name}`);
+      return { quiet: true };
+    }
+    dbg(chosenLine(r, chosen(r.base, r.name)));
+    if (chosen(r.base, r.name).input && chosen(r.base, r.name).shown) await saveRec(r.key, { sig: r.sig, name: r.name, onFile: r.old, chosen: true, at: Date.now() });
+    return { quiet: true };
+  };
+  // Tenants that upload only when the step is submitted (a live run: after the fill the section showed
+  // "C:\fakepath\<your file>" next to "Replace Resume", and Resume_FileName kept the old name until Next): your file is
+  // chosen when the input holds it and the section shows its name.
+  function chosen(base, mine) {
+    const input = byId(base + "_File");
+    const row = input?.closest(".iCIMS_TableRow, tr, fieldset") || byId(base + "_Content");
+    const m = String(mine || "").toLowerCase();
+    return { input: !!m && input?.files?.[0]?.name === mine, shown: !!m && (row?.innerText || "").toLowerCase().includes(m) };
+  }
+  const chosenLine = (r, c) =>
+    c.input && c.shown
+      ? `resume: chosen ${r.name}; iCIMS uploads it when you continue (replaces "${r.old}")`
+      : c.input || c.shown
+        ? `resume: chose ${r.name}, but ${c.input ? "the page doesn't show its name" : "the file input doesn't hold it"} (iCIMS still has "${r.old}" on record); check the resume section`
+        : `resume: uploaded ${r.name}, but neither the file input nor the page shows it, and iCIMS still has "${r.old}" on file; left for you`;
+
+  // A resume already on record (iCIMS keeps the last one and renames uploads: "Resume202611081233.pdf", a timestamp,
+  // so its name can never tell whether it's yours). On the first fill of a job (keyed by the job id in the URL) it's
+  // replaced with your resume from Options: "Replace Resume" (`button#<field>_Button`) when the upload buttons aren't
+  // showing, your file on `<field>_File`, then the frame reloads and the reloaded fill checks that the hidden
+  // `<field>_FileName` changed. The replacement is remembered per job in chrome.storage.local (`icimsResumeReplaced`:
+  // { "<host>/<job id>": { sig, name, onFile, at } }), so later fills of that job keep it; a different resume in Options
+  // (name, size, content hash) replaces it once more. Nothing leaves the browser.
+  const REC = "icimsResumeReplaced";
+  const PEND = "aaf-icims-resume-pending"; // sessionStorage: the replacement waiting for the reload
+  let replacing = null;
+  const jobKey = () => {
+    const urls = [globalThis.AAF_TEST_URL, location.href];
+    try {
+      if (parent !== window) urls.push(parent.location.href); // the job page around the iframe, when same-origin
+    } catch {}
+    for (const s of urls) {
+      if (!s) continue;
+      try {
+        const u = new URL(s);
+        const id = u.pathname.match(/\/jobs\/(\d+)(?:\/|$)/)?.[1] || u.searchParams.get("jobId") || u.searchParams.get("jobid") || u.searchParams.get("job");
+        if (id && /^\d+$/.test(id)) return `${u.hostname}/${id}`;
+      } catch {}
+    }
+    return "";
+  };
+  const sigOf = (f) => {
+    const s = f.dataUrl || "";
+    let h = 0x811c9dc5;
+    for (let i = 0; i < s.length; i++) {
+      h ^= s.charCodeAt(i);
+      h = Math.imul(h, 16777619);
+    }
+    return `${f.name}|${s.length}|${(h >>> 0).toString(16)}`;
+  };
+  const getRecs = async () => {
+    try {
+      return (await chrome.storage.local.get(REC))[REC] || {};
+    } catch {
+      return {};
+    }
+  };
+  const saveRec = async (key, r) => {
+    try {
+      const all = await getRecs();
+      all[key] = r;
+      const ks = Object.keys(all).sort((a, b) => (all[b].at || 0) - (all[a].at || 0));
+      for (const k of ks.slice(500)) delete all[k];
+      await chrome.storage.local.set({ [REC]: all });
     } catch {}
   };
+  const shownHidden = (el) => !el || el.classList.contains("iCIMS_NoDisplay") || !visible(el);
+  async function resumeOnFile(input, resumeFile) {
+    replacing = null;
+    const base = (input.id || input.name || "").replace(/_File$/, "");
+    const lab = byId(base + "_FileNameLabel");
+    const onFile = (byId(base + "_FileName")?.value || "").trim() || (lab ? text(lab) : "");
+    if (!onFile) return null; // nothing on record: the normal upload
+    const key = jobKey();
+    const mine = resumeFile.name;
+    const sig = sigOf(resumeFile);
+    // The reloaded page after our upload: did the file on record change?
+    let pend = null;
+    try {
+      pend = JSON.parse(sessionStorage.getItem(PEND) || "null");
+    } catch {}
+    if (pend && pend.key === key && Date.now() - (pend.at || 0) < 10 * 60 * 1000) {
+      try {
+        sessionStorage.removeItem(PEND);
+      } catch {}
+      if (onFile !== pend.old) {
+        await saveRec(key, { sig: pend.sig, name: pend.name, onFile, at: Date.now() });
+        dbg(`replaced resume on file (${pend.old}) with ${pend.name} (iCIMS lists it as "${onFile}")`);
+        return { done: true };
+      }
+      const c = chosen(base, pend.name);
+      if (c.input && c.shown) await saveRec(key, { sig: pend.sig, name: pend.name, onFile, chosen: true, at: Date.now() });
+      dbg(c.input || c.shown ? chosenLine(pend, c) : `resume: uploaded ${pend.name} over "${pend.old}", but after the reload neither the file input nor the page shows it, and iCIMS still has "${onFile}" on file; left for you`);
+      return c.input && c.shown ? { done: true } : { skip: true };
+    }
+    // Your file chosen on an earlier fill and not yet submitted (the tenant uploads it on Next): kept, unless your
+    // resume in Options changed since.
+    const now = chosen(base, mine);
+    if (now.input && now.shown) {
+      const rec = key ? (await getRecs())[key] : null;
+      if (!rec || rec.sig === sig) {
+        dbg(`resume: kept ${mine} (chosen earlier; iCIMS uploads it when you continue)`);
+        return { keep: true };
+      }
+    }
+    if (AAF.sameFileName(onFile, mine)) return null; // your own file name: kept as before ("already uploaded")
+    if (!key) {
+      dbg(`resume: "${onFile}" is on file; no job id in this page's URL to remember a replacement by, so it's left as is`);
+      return { skip: true };
+    }
+    const rec = (await getRecs())[key];
+    if (rec && rec.sig === sig) {
+      dbg(`resume: kept "${onFile}" (replaced by Application Autofill earlier for this job)`);
+      return { keep: true };
+    }
+    const why = rec ? "your resume in Options changed since it was replaced for this job" : "first fill of this job";
+    if (shownHidden(byId(base + "_UploadButtons"))) {
+      const btn = byId(base + "_Button");
+      if (!btn) {
+        dbg(`resume: "${onFile}" is on file, but there's no "Replace Resume" button; left for you`);
+        return { skip: true };
+      }
+      click(btn);
+      if (!(await waitFor(() => !shownHidden(byId(base + "_UploadButtons")), 2000))) {
+        dbg(`resume: clicked "Replace Resume", but the upload buttons didn't appear; left for you`);
+        return { skip: true };
+      }
+    }
+    dbg(`resume: "${onFile}" is on file (${why}); replacing it with ${mine}`);
+    replacing = { base, old: onFile, key, sig, name: mine };
+    return { replace: true, old: onFile };
+  }
   try {
     const t = Number(sessionStorage.getItem(CONT));
     if (t && Date.now() - t < 120000) {
@@ -280,6 +433,8 @@
     fileBoxSel: ".iCIMS_TableRow, [class*='upload' i], [class*='file' i], [class*='resume' i], fieldset, tr",
     skipFile: (i) => !/resume|(^|[_\W])cv([_\W]|$)/i.test(`${i.id} ${i.name}`), // never the DD214 / other document uploads
     uploadedCheck,
+    resumeOnFile,
+    reloadGrace: 1500,
     beforeUpload,
     afterUploadSettled,
     hiddenSelects: true,

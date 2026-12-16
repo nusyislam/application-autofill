@@ -101,7 +101,7 @@
       const t = segs[0] === "recruiting" ? segs[1] : segs[0];
       if (t && !/^(wday|recruiting|en-us|[a-z]{2}-[a-z]{2})$/i.test(t)) out.add(t);
     }
-    return [...out].map(norm).filter((x) => x.length >= 3);
+    return [...new Set([...out].map((x) => RULES.singleName(norm(x))))].filter((x) => x.length >= 3);
   }
   // The page's own company when the question names it among others, in any of its forms ("the current Halvard or Wrenford
   // employee" on Wrenford Capital's form: the page's "wrenford capital", not the first name found, "halvard"). Names are

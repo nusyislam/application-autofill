@@ -918,6 +918,8 @@ const isSelfAssess = (x) => !!RULES.selfAssess?.(x.q, x.type);
 const classifierMayVeto = (x) => !isRelQ(x) && !isSelfAssess(x);
 async function saveLearned(entries, via = "") {
   entries = entries.filter((x) => x && String(x.q || "").trim() && String(x.a || "").trim());
+  // A company name written twice ("brackwater brackwater") is stored once.
+  entries = entries.map((x) => (x.company && RULES.singleName(x.company) !== x.company ? { ...x, company: RULES.singleName(x.company) } : x));
   if (!entries.length) return { saved: [], dropped: [] };
   const at = via ? ` (${via})` : "";
   const cls = await classifyQuestions(entries.map((x) => x.q)).catch((e) => ({ error: String(e?.message || e) }));
@@ -1018,8 +1020,26 @@ async function purgeLearned() {
     } else stillDeleted.push(x);
   }
   keep.push(...back);
+  // Entries that now share a question and a scope (a doubled scope, "brackwater brackwater", repaired to "brackwater"
+  // next to an entry already kept for "brackwater") are merged into one: an approved answer over a pending one, else
+  // the newest; logged.
+  let merged = 0;
+  const byKey = new Map();
+  for (const x of keep) {
+    const k = `${RULES.norm(x.q)}|${x.company || ""}`;
+    const y = byKey.get(k);
+    if (!y) {
+      byKey.set(k, x);
+      continue;
+    }
+    const win = !!y.pending !== !!x.pending ? (y.pending ? x : y) : (x.updated || 0) > (y.updated || 0) ? x : y;
+    byKey.set(k, win);
+    merged++;
+    console.log(`[autofill] learned answers merged (same question, scope ${x.company || "general"}): kept ${JSON.stringify(String(win.a).slice(0, 60))}${win.pending ? " (pending)" : ""}: ${String(x.q).slice(0, 80)}`);
+  }
+  if (merged) keep.splice(0, keep.length, ...byKey.values());
   const deleted = RULES.pruneDeleted([...moved, ...stillDeleted], now);
-  if (scoped || moved.length || back.length || deleted.length !== learnedDeleted.length) await chrome.storage.local.set({ learned: keep, learnedDeleted: deleted });
+  if (merged || scoped || moved.length || back.length || deleted.length !== learnedDeleted.length) await chrome.storage.local.set({ learned: keep, learnedDeleted: deleted });
   try {
     await classifyPending();
   } catch {}

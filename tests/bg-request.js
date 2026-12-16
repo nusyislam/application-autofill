@@ -107,6 +107,22 @@ const BANNED = ["temperature", "top_p", "top_k"];
   const got = store.learned.map((x) => `${x.company || "(general)"}${x.scopeFixed ? ` (was ${x.scopeFixed.from})` : ""}`).join(", ");
   if (got === "bank of fictionland (was bank of), b q global, (general) (was official)") console.log(`ok   scope repair on start: ${got}`);
   else { console.log(`FAIL scope repair on start: ${got}`); failed++; }
+  // A doubled scope ("only for brackwater brackwater": the old extraction ran over a sentence end, "... at Brackwater.
+  // Brackwater employees ...") is repaired to the single name and merged with the entry already kept for it (the approved
+  // one wins over a pending one); a new save with a doubled company is stored under the single name.
+  store.learned = [
+    { q: "Do you have any relatives employed by Brackwater?", a: "Yes", type: "radio", company: "brackwater brackwater", pending: true, updated: 5, classified: "general" },
+    { q: "Do you have any relatives employed by Brackwater?", a: "No", type: "radio", company: "brackwater", updated: 1, classified: "general" },
+    { q: "Do you know anyone who works at Brackwater?", a: "No", type: "radio", company: "brackwater brackwater", updated: 2, classified: "general" },
+  ];
+  store.learnedDeleted = [];
+  await ctx.purgeLearned();
+  await ctx.saveLearned([{ q: "Have you interviewed with Brackwater before?", a: "No", type: "radio", company: "brackwater brackwater" }]);
+  {
+    const got = store.learned.map((x) => `${x.company}=${x.a}${x.pending ? " (pending)" : ""}`).join(", ");
+    if (got === "brackwater=No, brackwater=No, brackwater=No (pending)" && store.learned.length === 3) console.log(`ok   doubled scope repaired and merged: ${got}`);
+    else { console.log(`FAIL doubled scope: ${got}`); failed++; }
+  }
   // A profile field learned as an answer (Steadfast: "Email (Please do not use an .edu email address)" = your email,
   // pending) is moved to Recently deleted on start.
   store.learned = [{ q: "Email (Please do not use an .edu email address)", a: "test@example.com", type: "text", company: "steadfast", pending: true }];

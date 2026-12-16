@@ -273,16 +273,40 @@
   const NAME_BEFORE = /(?:\b(?:by|at|for|with|to|of|from|join|joining|than|previous|former|current|past|ex|a|an|any|if hired by|employed by|contracted with|works for|work for|working for|worked for|works at|work at)\s+(?:the\s+)?)$/i;
   const NAME_NOT_BEFORE = /\b(experience|experienced|familiar|familiarity|knowledge|proficien\w*|skilled|expertise|exposure|using|use|used|built|developed|certified|certification|trained|training)\s+(?:(?:with|in|of|on|at|for)\s+)?(?:\w+\s+){0,2}$/i;
   const NAME_AFTER = /^\s*(?:employees?|staff|partners?|principals?|subsidiar\w*|affiliates?|offices?|engagement|teams?|recruiters?|defines|using|retaining|traite|['’]s\b|employee|contractor|vendor|policy|interview|hiring|careers?|inc\b|corp\w*\b|llc\b|llp\b|ltd\b)/i;
+  const NAME_ABBR = /^(inc|co|corp|ltd|llc|llp|plc|jr|sr|st|mt|dr|mr|mrs|ms|no|bros|intl|dept)\.$/i;
+  // A name written twice ("brackwater brackwater", "x y x y"): once.
+  const singleName = (n) => {
+    const w = String(n || "").trim().split(/\s+/);
+    for (let k = 1; k <= w.length / 2; k++) {
+      if (w.length % k) continue;
+      const head = w.slice(0, k).join(" ");
+      if (w.every((x, i) => x === w[i % k])) return head;
+    }
+    return String(n || "").trim();
+  };
   function companiesIn(q) {
     const s = String(q || "");
     const out = [];
     const rx = /(?:[A-Z][\w&'’.-]*|&)(?:\s+(?:[A-Z][\w&'’.-]*|&|(?:of|and|de|du)\b))*/g;
     let m;
     while ((m = rx.exec(s))) {
-      let name = m[0].replace(/[\s.,'’-]+$/, "").replace(/\s+(?:of|and|&|de|du)$/i, "");
+      // A name never runs over a sentence end or a line break ("... employed by Brackwater. Brackwater employees ..."
+      // was one name, "brackwater brackwater"): the match is cut there and the rest is read as a name of its own.
+      let full = m[0];
+      const parts = full.split(/(\s+)/);
+      let acc = parts[0];
+      for (let i = 0; i + 2 < parts.length; i += 2) {
+        if (/[\n\r]/.test(parts[i + 1]) || (/^[A-Za-z][\w&'’-]{2,}\.$/.test(parts[i]) && !NAME_ABBR.test(parts[i]))) break;
+        acc += parts[i + 1] + parts[i + 2];
+      }
+      if (acc.length < full.length) {
+        rx.lastIndex = m.index + acc.length;
+        full = acc;
+      }
+      let name = full.replace(/[\s.,'’-]+$/, "").replace(/\s+(?:of|and|&|de|du)$/i, "");
       // Drop a sentence-start word stuck to the name ("Were PcC" never happens, but "Please Unison" etc.).
       const before = s.slice(Math.max(0, m.index - 40), m.index);
-      const after = s.slice(m.index + m[0].length, m.index + m[0].length + 30);
+      const after = s.slice(m.index + full.length, m.index + full.length + 30);
       // Leading question / stop words aren't part of the name ("What PcC office" -> "PcC").
       // "Department of Defense" as a whole; any "Department / Ministry / Bureau / Office of ..." is a government body.
       if (NAME_STOP.test(norm(name)) || /^(department|ministry|bureau|office|agency|secretary) of\b/i.test(name)) continue;
@@ -294,7 +318,7 @@
         if (!NAME_STOP.test(norm(w[w.length - 1])) || /^(of|and|&|de|du)$/i.test(w[w.length - 2] || "")) break;
         name = w.slice(0, -1).join(" ").replace(/\s+(?:of|and|&|de|du)$/i, "");
       }
-      const n = norm(name);
+      const n = singleName(norm(name));
       if (n.length < 2 || NAME_STOP.test(n) || GENERIC_NOUN.test(n) || roleTitle(n) || n.split(" ").every((w) => NAME_STOP.test(w) || GENERIC_NOUN.test(w))) continue;
       const ctx = (NAME_BEFORE.test(before) && !NAME_NOT_BEFORE.test(before)) || NAME_AFTER.test(after) || /\(\s*$/.test(before) && /^\s+defines\b/i.test(after);
       if (ctx && !out.includes(n)) out.push(n);
@@ -440,6 +464,7 @@
     // and a role-title scope is never reused (shared/learning.js `usable`); re-answer it on that company's form.
     if (c.includes(" ") && roleTitle(c) && !names[0] && RELATIONSHIP_Q.test(norm(x.orig || x.q))) return null;
     if (generic) return { from: x.company, to: names[0] || "" };
+    if (singleName(c) !== c) return { from: x.company, to: singleName(c) };
     const longer = names.find((n) => n !== c && n.startsWith(c + " "));
     if (longer) return { from: x.company, to: longer };
     if (/ (of|and|de|du)$/.test(c)) return { from: x.company, to: names[0] || c.replace(/ (of|and|de|du)$/, "") };
@@ -462,5 +487,5 @@
   // "how much / how familiar": those stay EXPERIENCE_Q (yours).
   const EXPERIENCE_YN = /^(do|does|have) you (have |had )?(any |prior |previous |professional |hands on |practical |direct |significant |production |real world |commercial |some )*(experience|exposure|familiarity) (with|in|using|working with|building|developing|deploying)\b/;
   const experienceYesNo = (n) => EXPERIENCE_YN.test(n) && !YEARS_Q.test(n) && !/\b(level|rate|rating|how much|how many|years?|proficien\w*|scale|expert)\b/.test(n);
-  globalThis.AAF_LEARN_RULES = { norm, CHOICE_TYPES, OUR_EMPLOYER, employerSelfRef, ACK_Q, ackQuestion, ACK_ANSWER, MARKETING_Q, headingOnly, FORMER_EMPLOYER_Q, companiesIn, CATEGORY_NAMES, BLOCK_NAMES, entryCategory, backfillScope, scopeFix, fixScope, GOV_SERVICE, SENSITIVE, EXPERIENCE_YN, experienceYesNo, AVAILABILITY_Q, NOTICE_Q, COMPENSATION_Q, FILE_Q, LOCATION_Q, ATTEST_Q, RELATIONSHIP_Q, EDU_FIXED, eduFixedLabel, APPLIED_BEFORE, COUNT_EMPLOYERS, countQualifier, staleLearned, EEO_Q, ESSAY_PROMPT, essayPrompt, eeoAsks, ASKS_SECRET, PRODUCT_Q, SOURCE_Q, GENERIC_LABEL, GENERIC_PROMPT, AI_POLICY, AI_USAGE_Q, aiUsageQuestion, TRAP_Q, HIDDEN_ORDER, CLASSIFY_CATEGORIES, companyOut, garbledCompany, CONSENT_Q, RECRUITING_Q, JOBSPEC_Q, JOB_COND, SELF_ASSESS, selfAssess, ROLE_INTEREST_Q, YEARS_Q, EXPERIENCE_Q, EDUSTATUS_Q, TRAVEL_Q, RESTRICTION_Q, FILE_PATH, blockedCategory, roleTitle, categoryOf, DELETED_DAYS, pruneDeleted };
+  globalThis.AAF_LEARN_RULES = { norm, singleName, CHOICE_TYPES, OUR_EMPLOYER, employerSelfRef, ACK_Q, ackQuestion, ACK_ANSWER, MARKETING_Q, headingOnly, FORMER_EMPLOYER_Q, companiesIn, CATEGORY_NAMES, BLOCK_NAMES, entryCategory, backfillScope, scopeFix, fixScope, GOV_SERVICE, SENSITIVE, EXPERIENCE_YN, experienceYesNo, AVAILABILITY_Q, NOTICE_Q, COMPENSATION_Q, FILE_Q, LOCATION_Q, ATTEST_Q, RELATIONSHIP_Q, EDU_FIXED, eduFixedLabel, APPLIED_BEFORE, COUNT_EMPLOYERS, countQualifier, staleLearned, EEO_Q, ESSAY_PROMPT, essayPrompt, eeoAsks, ASKS_SECRET, PRODUCT_Q, SOURCE_Q, GENERIC_LABEL, GENERIC_PROMPT, AI_POLICY, AI_USAGE_Q, aiUsageQuestion, TRAP_Q, HIDDEN_ORDER, CLASSIFY_CATEGORIES, companyOut, garbledCompany, CONSENT_Q, RECRUITING_Q, JOBSPEC_Q, JOB_COND, SELF_ASSESS, selfAssess, ROLE_INTEREST_Q, YEARS_Q, EXPERIENCE_Q, EDUSTATUS_Q, TRAVEL_Q, RESTRICTION_Q, FILE_PATH, blockedCategory, roleTitle, categoryOf, DELETED_DAYS, pruneDeleted };
 })();

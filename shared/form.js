@@ -18,6 +18,8 @@
 //   cfg.keepPrefilled               keep a value the portal prefilled (resume parse) when it matches the profile
 //   cfg.labelSel                    the question text's element inside a field container (Lever `.application-label`)
 //   cfg.uploadedCheck(input, name)  did the resume upload take? (default: the file name shows in fileBoxSel)
+//   cfg.reloadGrace                 ms to wait for a reload after an upload shows (iCIMS); afterUploadSettled may return { quiet }
+//   cfg.resumeOnFile(input, file)  a file already on record: { keep } / { skip } / { done } / { replace, old } / null (iCIMS)
 //   cfg.afterUpload()               optional wait after the upload (Lever: its resume parse); returns a log line
 //   cfg.hiddenSelects               a hidden native <select> behind a custom widget (select2 / chosen style) is a field
 //   cfg.repeatables                 repeated experience / education blocks, matched to profile entries by name (iCIMS)
@@ -2437,6 +2439,22 @@
       // Uploaded: the adapter's check, or your file's name in the box; after a re-render (the input replaced by the file's
       // name and a remove button) the resume section lists it.
       const uploaded = () => (cfg.uploadedCheck ? cfg.uploadedCheck(input, resumeFile.name) : (box.isConnected && (box.innerText || "").includes(resumeFile.name)) || AAF.uploadedFiles(resumeSection()).some((x) => AAF.sameFileName(x.name, resumeFile.name)));
+      // The adapter's own decision about a file already on record (iCIMS renames uploads, so names can't tell):
+      // { keep } = leave it (counted kept), { skip } = leave it (logged by the adapter), { done } = the adapter
+      // confirmed its earlier replacement (counted filled), { replace, old } = upload yours over it.
+      if (!prior && cfg.resumeOnFile) {
+        const r = await cfg.resumeOnFile(input, resumeFile);
+        if (r?.keep) {
+          AAF.countKept("resume");
+          return false;
+        }
+        if (r?.done) {
+          AAF.countFill("resume");
+          return false;
+        }
+        if (r?.skip) return false;
+        if (r?.replace) prior = { state: "replacing", old: r.old };
+      }
       // A file already listed: the same name is kept, a different one deleted first (then yours is uploaded).
       if (!prior) prior = await AAF.clearOldUpload(box, resumeFile.name, dbg);
       if (prior.state === "kept") {
@@ -2444,7 +2462,7 @@
         return false;
       }
       if (prior.state === "stuck") return false;
-      const had = prior.state === "deleted" ? false : uploaded();
+      const had = prior.state === "deleted" || prior.state === "replacing" ? false : uploaded();
       if (had) {
         if (cfg.uploadedCheck) dbg(`resume: already uploaded${typeof had === "string" ? ` ("${had}")` : ""}, not uploading again`);
         return false;
@@ -2463,15 +2481,17 @@
       input.dispatchEvent(new Event("input", { bubbles: true }));
       input.dispatchEvent(new Event("change", { bubbles: true }));
       const ok = !!(await waitFor(() => leaving || uploaded(), 5000));
+      // A portal that may still reload right after showing the file (iCIMS tenants differ): a short wait for it.
+      if (ok && !leaving && cfg.reloadGrace) await waitFor(() => leaving, cfg.reloadGrace);
       removeEventListener("beforeunload", onLeave);
       removeEventListener("pagehide", onLeave);
       if (leaving) {
         dbg("resume: uploaded; the page is reloading with the parsed resume");
         return "reload";
       }
-      cfg.afterUploadSettled?.();
-      dbg(`resume: ${ok ? "uploaded via file input" : "set the file input, but the file name never appeared"}`);
-      if (ok && prior.old) dbg(`replaced resume "${prior.old}" with "${resumeFile.name}"`);
+      const settled = await cfg.afterUploadSettled?.();
+      if (!settled?.quiet) dbg(`resume: ${ok ? "uploaded via file input" : "set the file input, but the file name never appeared"}`);
+      if (ok && prior.old && prior.state !== "replacing") dbg(`replaced resume "${prior.old}" with "${resumeFile.name}"`);
       return ok;
     }
 
