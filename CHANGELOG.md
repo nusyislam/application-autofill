@@ -4,6 +4,16 @@ Company names in this file are fictional stand-ins for the job postings that tau
 
 ## Unreleased
 
+### Added
+
+- Options page section navigation: a sidebar listing every section (built from the page's own headings) that stays on screen while you scroll, highlights the section you're in, and shows the number of answers waiting in Pending review. Clicking an entry scrolls there and puts the section in the address, so a reload or a saved link opens at it. In a window narrower than about 900 px it becomes a "Jump to section" dropdown at the top.
+- Options "Professional summary" (My Information): filled into Summary / Professional summary / About you boxes on every portal, blue, cut at a sentence end when the box is shorter. When it's empty, those boxes get a three-sentence draft from your resume, LinkedIn text and notes to review, optional ones included. A role's summary inside an Experience entry still gets that role's description.
+
+### Fixed
+
+- "How many years of experience do you have in software engineering, AI engineering, data engineering, or solutions engineering?" was left for you (Quillfeather). When every field named is a broad engineering field, the jobs whose title fits are counted (teaching assistants, tutors and non-technical jobs left out; a fellowship only by its title), overlaps merged, and answered like total work experience. A named tool, language or niche domain, or "relevant experience", is still yours.
+- Workable's Address ("Include your city, region, and country") got the city from your street address. A city / region / country box is a location question: it now gets your application location's city, your state's full name and your country ("New York, New York, United States"), or your address city when no search term is set. The same for a "City, State, Country" box on any portal; street-address fields keep your address.
+
 ## 1.2.2 (2026-12-16)
 
 ### Fixed

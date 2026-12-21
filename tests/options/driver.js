@@ -765,6 +765,124 @@
       await settle();
       check("still blank after the page loads it again (no default pushed back)", $('[data-k="answers.travel"]').value === "" && store().profile.answers.travel === "", $('[data-k="answers.travel"]').value);
     },
+    // Professional summary (My Information): a textarea, empty by default; saved, exported, imported (only empty fills an
+    // empty one and keeps yours; Replace takes the backup's) like the other profile fields; filled into Summary / About
+    // you boxes on forms (blank = drafted there).
+    async summary() {
+      const el = $('[data-k="professionalSummary"]');
+      const label = el?.closest("label");
+      check("Professional summary is a textarea in My Information, after Other website", !!el && el.tagName === "TEXTAREA" && !!el.closest("#secInfo") && label.firstChild.textContent.trim() === "Professional summary" && label.previousElementSibling === $('[data-k="website"]').closest("label"), label?.firstChild?.textContent);
+      check("its help text", label.querySelector(".help")?.textContent === "Filled into Summary / About you boxes. Blank = a draft from your resume to review.", label.querySelector(".help")?.textContent);
+      check("no browser autofill on it", el.getAttribute("autocomplete") === "off");
+      check("empty by default (no value stored)", el.value === "" && !store().profile.professionalSummary);
+      const BK = { profile: { firstName: "Test", professionalSummary: "Backup summary. Second sentence." }, settings: {}, learned: [] };
+      await chooseBackup(BK);
+      click("#impGo");
+      await until(() => !$("#importDlg").open);
+      await settle();
+      check("import, only empty fields: an empty one is filled from the backup", store().profile.professionalSummary === "Backup summary. Second sentence." && $('[data-k="professionalSummary"]').value === "Backup summary. Second sentence.", store().profile.professionalSummary);
+      const box = $('[data-k="professionalSummary"]');
+      box.value = "Computer engineering student who builds data tools.\nLooking for a data role.";
+      box.dispatchEvent(new Event("input", { bubbles: true }));
+      check("an edit counts as unsaved", unsavedShown());
+      click("#save");
+      await until(() => store().profile?.professionalSummary?.startsWith("Computer"));
+      check("Save stores it (line breaks kept)", store().profile.professionalSummary === "Computer engineering student who builds data tools.\nLooking for a data role.", JSON.stringify(store().profile.professionalSummary));
+      let exported = null;
+      const orig = URL.createObjectURL;
+      URL.createObjectURL = (b) => { b.text().then((t) => (exported = t)); return orig.call(URL, b); };
+      click("#export");
+      await until(() => exported);
+      URL.createObjectURL = orig;
+      check("the backup export holds it", JSON.parse(exported || "{}").profile?.professionalSummary === "Computer engineering student who builds data tools.\nLooking for a data role.");
+      await chooseBackup(BK);
+      click("#impGo");
+      await until(() => !$("#importDlg").open);
+      await settle();
+      check("import, only empty fields: yours is kept", store().profile.professionalSummary.startsWith("Computer engineering"), JSON.stringify(store().profile.professionalSummary));
+      await chooseBackup(BK);
+      $('input[name="impMode"][value="replace"]').click();
+      click("#impGo");
+      await until(() => !$("#importDlg").open);
+      await settle();
+      check("import, Replace: the backup's summary is stored and shown", store().profile.professionalSummary === "Backup summary. Second sentence." && $('[data-k="professionalSummary"]').value === "Backup summary. Second sentence.", store().profile.professionalSummary);
+      const b2 = $('[data-k="professionalSummary"]');
+      b2.value = "";
+      b2.dispatchEvent(new Event("input", { bubbles: true }));
+      click("#save");
+      await until(() => store().profile?.professionalSummary === "");
+      check("cleared and saved: empty again (forms draft one)", store().profile.professionalSummary === "");
+    },
+    // Section navigation (optionsnav.js) at 1280 px: built from the headings, a sticky sidebar clear of the page and the
+    // bottom bar, a click scrolls to the heading and sets the hash, the active entry follows scrolling, the Pending review
+    // count, and a reload lands on the hash.
+    async nav() {
+      const nav = $("#sideNav"), bar = $(".bar"), main = $("main");
+      const link = (id) => nav.querySelector(`a[href="#${id}"]`);
+      const current = () => nav.querySelector('a[aria-current="location"]')?.getAttribute("href") || "(none)";
+      const topOf = (el) => el.getBoundingClientRect().top;
+      const phase = sessionStorage.getItem("__aafPhase") || "1";
+      if (phase === "2") {
+        await until(() => Math.abs(topOf($("#pending-review")) - 16) < 3, 4000);
+        check("after a reload the page lands on the hash's section (#pending-review at the top)", location.hash === "#pending-review" && Math.abs(topOf($("#pending-review")) - 16) < 3, `${location.hash}, top ${Math.round(topOf($("#pending-review")))}`);
+        check("and its entry is the active one", current() === "#pending-review", current());
+        return;
+      }
+      const expected = [...document.querySelectorAll("main > section")].flatMap((s) => [...s.querySelectorAll(":scope > h2")].map((h, i) => (i ? "  " : "") + [...h.childNodes].filter((n) => !(n.nodeType === 1 && n.classList.contains("tag"))).map((n) => n.textContent).join("").trim()));
+      const got = [...nav.querySelectorAll("li")].map((li) => (li.classList.contains("sub") ? "  " : "") + li.querySelector("a").firstChild.textContent);
+      check("a nav element with an aria-label", nav.tagName === "NAV" && nav.getAttribute("aria-label") === "Sections");
+      check("one entry per section heading, in page order, with the headings' own text (Learned answers' sub-headings nested)", JSON.stringify(got) === JSON.stringify(expected) && got.length >= 15, got.join(" / "));
+      check("every entry is a real link to an element on the page (Tab / Enter reach it)", [...nav.querySelectorAll("a")].every((a) => a.getAttribute("href").startsWith("#") && document.getElementById(a.getAttribute("href").slice(1)) && a.tabIndex === 0));
+      check("wide window: the sidebar list shows, the dropdown doesn't", getComputedStyle(nav.querySelector("ul")).display !== "none" && getComputedStyle($(".nav-jump")).display === "none");
+      check("the sidebar sits left of the page, not over it", nav.getBoundingClientRect().right <= main.getBoundingClientRect().left, `nav right ${Math.round(nav.getBoundingClientRect().right)}, main left ${Math.round(main.getBoundingClientRect().left)}`);
+      check("no horizontal scrolling", document.documentElement.scrollWidth <= document.documentElement.clientWidth, `${document.documentElement.scrollWidth} > ${document.documentElement.clientWidth}`);
+      check("Pending review shows the pending count, the same number as its heading", $("#pendingCount").textContent === "2" && !$("#pendingCount").hidden && link("pending-review").querySelector(".nav-count")?.textContent === "2", link("pending-review").textContent);
+      link("secFixed").click();
+      await until(() => location.hash === "#secFixed" && Math.abs(topOf($("#secFixed")) - 16) < 3, 4000);
+      check("a click scrolls to the section (16 px from the top) and sets the hash", location.hash === "#secFixed" && Math.abs(topOf($("#secFixed")) - 16) < 3, `${location.hash}, top ${Math.round(topOf($("#secFixed")))}`);
+      check("the clicked entry is aria-current, and only it", current() === "#secFixed" && nav.querySelectorAll("[aria-current]").length === 1, current());
+      check("focus moves to the section's heading", document.activeElement === $("#secFixed > h2"), document.activeElement?.textContent);
+      check("the sidebar stays on screen after scrolling (sticky)", nav.getBoundingClientRect().top <= 0.5 && nav.getBoundingClientRect().bottom > 100, `top ${Math.round(nav.getBoundingClientRect().top)}`);
+      scrollTo(0, scrollY + topOf($("#secApi")) - 40);
+      await until(() => current() === "#secApi", 3000);
+      check("scrolling by hand moves the highlight to the section on screen (IntersectionObserver)", current() === "#secApi", current());
+      scrollTo(0, document.documentElement.scrollHeight);
+      await until(() => current() === "#backup", 3000);
+      const last = nav.querySelector("li:last-child a").getAttribute("href");
+      check("at the very bottom the last section is active", current() === last, `${current()} (last ${last})`);
+      check("the sidebar never runs under the bottom Save bar", nav.getBoundingClientRect().bottom <= bar.getBoundingClientRect().top + 0.5, `nav bottom ${Math.round(nav.getBoundingClientRect().bottom)}, bar top ${Math.round(bar.getBoundingClientRect().top)}`);
+      $("#learnedPending .ok").click();
+      await until(() => $("#pendingCount").textContent === "1");
+      await wait(100);
+      check("approving one: the count follows (1)", link("pending-review").querySelector(".nav-count").textContent === "1" && $("#pendingCount").textContent === "1");
+      $("#learnedPending .ok").click();
+      await until(() => $("#pendingCount").hidden);
+      await wait(100);
+      check("nothing pending: no count in the heading or the nav", $("#pendingCount").hidden && link("pending-review").querySelector(".nav-count").hidden);
+      link("pending-review").click();
+      await until(() => location.hash === "#pending-review", 3000);
+      sessionStorage.setItem("__aafPhase", "2");
+      return "reload";
+    },
+    // Under 900 px: a "Jump to section" dropdown at the top instead of the sidebar.
+    async "nav-narrow"() {
+      const nav = $("#sideNav"), sel = $("#navJump");
+      const topOf = (el) => el.getBoundingClientRect().top;
+      check("narrow window: the dropdown shows, the sidebar list doesn't", getComputedStyle(nav.querySelector("ul")).display === "none" && getComputedStyle($(".nav-jump")).display !== "none" && $(".nav-jump").textContent.startsWith("Jump to section"));
+      check("one option per entry", sel.options.length === nav.querySelectorAll("li").length && [...sel.options].every((o, i) => o.value === nav.querySelectorAll("a")[i].getAttribute("href").slice(1)));
+      check("the Pending review option carries the count", [...sel.options].find((o) => o.value === "pending-review")?.textContent.trim() === "Pending review (2)", [...sel.options].find((o) => o.value === "pending-review")?.textContent);
+      check("no horizontal scrolling", document.documentElement.scrollWidth <= document.documentElement.clientWidth, `${document.documentElement.scrollWidth} > ${document.documentElement.clientWidth}`);
+      sel.value = "secFixed";
+      sel.dispatchEvent(new Event("change", { bubbles: true }));
+      await until(() => location.hash === "#secFixed" && Math.abs(topOf($("#secFixed")) - 64) < 3, 4000);
+      check("picking a section scrolls there and sets the hash", location.hash === "#secFixed" && Math.abs(topOf($("#secFixed")) - 64) < 3, `${location.hash}, top ${Math.round(topOf($("#secFixed")))}`);
+      check("the dropdown stays at the top and the heading isn't under it", Math.abs(nav.getBoundingClientRect().top) < 0.5 && topOf($("#secFixed")) >= nav.getBoundingClientRect().bottom, `nav ${Math.round(nav.getBoundingClientRect().top)}-${Math.round(nav.getBoundingClientRect().bottom)}, section ${Math.round(topOf($("#secFixed")))}`);
+      check("the dropdown shows the chosen section", sel.value === "secFixed");
+      scrollTo(0, scrollY + topOf($("#secApi")) - 80);
+      await until(() => sel.value === "secApi", 3000);
+      check("scrolling by hand: the dropdown follows the section on screen", sel.value === "secApi", sel.value);
+      check("the nav dropdown is outside the form: no Unsaved changes", !unsavedShown());
+    },
     async "import-cancel"() {
       const before = JSON.stringify(store());
       await chooseBackup(BACKUP);
@@ -776,6 +894,7 @@
       dt.items.add(new File(["not json"], "notes.txt", { type: "text/plain" }));
       $("#import").files = dt.files;
       $("#import").dispatchEvent(new Event("change", { bubbles: true }));
+      await until(() => /isn't a valid backup/.test($("#importStatus").textContent), 3000); // a real file read: no fixed wait
       await settle();
       check("a file that isn't JSON: a message, no dialog, nothing written", /isn't a valid backup/.test($("#importStatus").textContent) && !$("#importDlg").open && JSON.stringify(store()) === before);
       await chooseBackup({ hello: "world" });

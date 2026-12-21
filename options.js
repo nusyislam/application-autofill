@@ -36,6 +36,8 @@ const DEFAULT_PROFILE = {
   linkedin: "",
   github: "",
   website: "",
+  // Summary / About you boxes on application forms (blank = drafted from the resume, LinkedIn and notes).
+  professionalSummary: "",
   resumeText: "",
   extraNotes: "",
   // One per line, "Name: what it shows best": drafts prefer these when they fit (background.js draftAI).
@@ -187,6 +189,9 @@ function renderPending() {
   t.innerHTML = "";
   pendingBoxes = new Map();
   const rows = learned.map((x, i) => [x, i]).filter(([x]) => x.pending);
+  // The count in the Pending review heading (the side navigation shows the same number).
+  $("#pendingCount").textContent = rows.length ? String(rows.length) : "";
+  $("#pendingCount").hidden = !rows.length;
   $("#approveAll").disabled = $("#rejectAll").disabled = !rows.length;
   if (!rows.length) {
     t.innerHTML = '<tr><td class="hint">Nothing to review.</td></tr>';

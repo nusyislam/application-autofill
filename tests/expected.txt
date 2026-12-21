@@ -402,6 +402,21 @@ greenhouse-pro-years :: !LOG => questions sent, model
 greenhouse-pro-years-ft :: How many years of professional experience (non-internship an => "1-3" mark=review
 greenhouse-pro-years-ft :: How many years of professional experience do you have? => "4-7" mark=review
 greenhouse-pro-years-ft :: Total years of work experience => "3-5 years" mark=review
+# Quillfeather (Greenhouse, fictional): years of experience in broad engineering fields were "years of experience: left
+# for you". Counted from the entries whose title fits (engineer / developer / software / AI / ML / data; a fellowship by
+# its title; never a TA or a non-technical role), overlaps merged, formatted like the total; a tool / niche domain /
+# "relevant" stays yours.
+greenhouse-broad-years :: How many years of experience do you have in software enginee => = "1" mark=review
+greenhouse-broad-years :: Years of experience in software engineering, AI engineering, => = "1-2 years" mark=review
+greenhouse-broad-years :: Years of professional experience in backend or full-stack de => = "1-2" mark=review
+greenhouse-broad-years :: Experience in AI/ML engineering: how many years of experienc => = "1 year 2 months" mark=review
+greenhouse-broad-years :: Years of experience in software engineering, data engineerin => = "" mark=needs
+greenhouse-broad-years :: How many years of relevant experience do you have in softwar => = "" mark=needs
+greenhouse-broad-years :: How many years of experience do you have in electronic tradi => = "" mark=needs
+greenhouse-broad-years :: How many years of experience do you have with Python? => = "" mark=needs
+greenhouse-broad-years :: !LOG => years of experience: left for you, never Claude: How many years of experience do you have in software
+greenhouse-broad-years :: !LOG => years of experience: left for you, never Claude: Years of experience in software engineering, AI
+greenhouse-broad-years :: !LOG => questions sent, model
 ashby-office-ack :: I acknowledge that Perceptix has an in-office culture, and t => "Yes, I am able and willing
 ashby-office-ack :: I certify that the information in this application is true a => "" mark=needs
 ashby-office-ack :: Why Perceptix? => "My experience as an AI engineer intern
@@ -738,7 +753,7 @@ workable-apply :: Last name => "Applicant"
 workable-apply :: Email => "test@example.com"
 workable-apply :: Headline => ""
 workable-apply :: Phone => "646-555-0100"
-workable-apply :: Address => "Springfield, New York, United States of America" mark=review
+workable-apply :: Address => = "New York, New York, United States" mark=review
 workable-apply :: city => "" mark=-
 workable-apply :: Summary => ""
 workable-apply :: Cover letter => ""
@@ -748,12 +763,12 @@ workable-apply :: Which team are you most interested in? => mark=needs
 workable-apply :: Which languages do you write daily? => mark=needs
 workable-apply :: Earliest start date => mark=needs
 workable-apply :: !LOG => [radio] Will you require work authorization of any kind? <- YES
-workable-apply :: !LOG => Claude drafts
+workable-apply :: !LOG => draft: open-ended
 workable-apply :: !LOG => ok   [dropdown]
 workable-spa :: Phone => "2079460123"
 workable-spa :: Address => mark=review
 workable-spa :: Will you require work authorization of any kind? => "NO"
-workable-noaddress :: Address => "Springfield, New York, United States of America"
+workable-noaddress :: Address => = "New York, New York, United States"
 workable-noaddress :: Address => mark=review
 workable-noaddress :: Phone => "6465550100"
 workable-apply :: check: never clicked => "clear 0, apply 0, importBtn 0, remove 0, edit 0, cancel 0, submitEvents 0"
@@ -786,7 +801,7 @@ workable-sections :: group experience 2 => "Teaching Assistant | Contoso | Educa
 workable-sections :: check: sections => "added education 2, experience 2; updates education 2, experience 2"
 workable-sections :: check: never clicked => "clear 0, apply 0, importBtn 0, remove 0, edit 0, cancel 0, submitEvents 0"
 # The Address box is plain text (no suggestion list on the live page): your text kept or typed, blue, no 3 s wait, no retype.
-workable-sections :: Address => "Springfield, New York, United States of America" mark=review
+workable-sections :: Address => = "New York, New York, United States" mark=review
 workable-sections :: !LOG => filling it again
 workable-noaddress :: !LOG => no suggestion list appeared
 workable-apply :: !LOG => no suggestion list appeared
@@ -795,7 +810,17 @@ workable-sections-rerun :: check: sections => "added education 1, experience 1; 
 workable-sections-rerun :: group education 2 => "Hand Added College | September 2020"
 workable-sections-rerun :: group education 3 => "Northfield Community College | Mathematics
 workable-sections-rerun :: group experience 2 => "Teaching Assistant | Contoso |
-workable-sections-rerun :: Address => "Springfield, New York, United States of America" mark=review
+workable-sections-rerun :: Address => = "New York, New York, United States" mark=review
+# Workable Address, live: "Include your city, region, and country" got the street address's own city. A city / region /
+# country box is a location question: the application location search term, the state's full name, the country.
+workable-apply :: !LOG => "Springfield, New York, United States of America"
+workable-address-nosearch :: Address => = "Springfield, New York, United States" mark=review
+greenhouse-city-region :: City, State, Country => = "New York, New York, United States" mark=review
+greenhouse-city-region :: Address => = "New York, New York, United States" mark=review
+greenhouse-city-region :: Mailing Address => = "1 Test Street, Springfield, NY 10001"
+greenhouse-city-region-street :: Address line 1 => = "1 Test Street"
+greenhouse-city-region-street :: Zip code => = "10001"
+greenhouse-city-region-street :: City, State, Country => = "Springfield, New York, United States" mark=review
 workable-sections-rerun :: check: never clicked => "clear 0, apply 0, importBtn 0, remove 0, edit 0, cancel 0, submitEvents 0"
 # Update that doesn't save: the editor stays open, yellow; the second school isn't tried; Experience still filled.
 workable-sections-fail :: editor education => mark=needs
@@ -810,9 +835,23 @@ workable-sections-dupids :: check: sections => "added education 0, experience 2;
 # blank) gets the role's saved description as is; cut at a line break when the box has a maxlength; blank without one.
 workable-sections :: saved summary Engineering Intern => "Built data pipelines for the analytics team.\nWrote tests for the ingestion service."
 workable-sections :: saved summary Teaching Assistant => = ""
-workable-sections :: Summary => = "" mark=-
+# The main Summary is drafted now (no Professional summary in these profiles); the stub returns no draft, so it stays empty (yellow): never the role description.
+workable-sections :: Summary => = "" mark=needs
 workable-sections-long :: saved summary Engineering Intern => = "Built data pipelines for the analytics team."
-workable-sections-long :: Summary => = "" mark=-
+workable-sections-long :: Summary => = "" mark=needs
+# Profile summary boxes (Workable's Summary, "Professional summary" / "About you" anywhere): Options "Professional summary"
+# when set (blue, cut at a sentence end to the box's maxlength); empty = a 3-sentence draft. Role summaries inside the
+# Experience editor keep the role's own description.
+workable-summary :: Summary => = "Computer engineering student who builds data tools. Built data pipelines and test suites in two internships." mark=review
+workable-summary :: saved summary Engineering Intern => "Built data pipelines for the analytics team.\nWrote tests for the ingestion service."
+workable-summary :: !LOG => summary: optional, left blank
+workable-summary :: !LOG => questions sent, model
+workable-summary-draft :: Summary => = "Computer engineering student who builds data tools. Built data pipelines in an internship at Northwind. Looking for a data engineering role." mark=review
+workable-summary-draft :: saved summary Engineering Intern => "Built data pipelines for the analytics team.\nWrote tests for the ingestion service."
+workable-summary-draft :: !LOG => summary: optional, left blank
+greenhouse-summary :: About you => = "Computer engineering student who builds data tools. Built data pipelines in an internship at Northwind. Looking for a data engineering role." mark=review
+greenhouse-summary :: Professional summary => = "Computer engineering student who builds data tools. Built data pipelines in an internship at Northwind. Looking for a data engineering role." mark=review
+greenhouse-summary :: !LOG => model stub-model,
 # Future end dates (Workable rejects them): left blank, logged, never FAILED or yellow.
 workable-sections-long :: group experience 2 => "Research Intern | Fabrikam | September 2025" mark=review
 workable-sections-long :: check: sections => "added education 1, experience 2; updates education 1, experience 2"
@@ -848,8 +887,10 @@ workable-questions-nogpa :: CGPA => = "" mark=needs
 workable-questions-nogpa :: Cumulative GPA => = "" mark=needs
 # Left for you on purpose: how soon you can join, years in a domain; nothing goes to Claude.
 workable-questions :: How soon can you join? => = "" mark=needs
-workable-questions :: Years of experience in data engineering => = "" mark=needs
-workable-questions :: !LOG => questions sent, model
+# Data engineering is a broad engineering field (Quillfeather round): counted from Engineering Intern (11-12/2026) and Software Intern (06-08/2025), 5 months -> "0"; the Research Fellow and the TA are left out.
+workable-questions :: Years of experience in data engineering => = "0" mark=review
+# Nothing to the Claude answer call (the main Summary goes to drafts).
+workable-questions :: !LOG => model stub-model,
 # Total work experience (every entry: internships, fellowships, part-time, TA; overlaps merged, a current job to this month,
 # months inclusive). The Workable profile at the fixed today (12/2026): 06/2025-08/2025, 09/2025-05/2026 (a TA role inside),
 # 11/2026-12/2026 = 14 months. Leaving internships out = full-time years (Agentix's rule, kept); domain / relevant /

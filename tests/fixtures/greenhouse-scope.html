@@ -102,7 +102,7 @@ setTimeout(async () => {
   const R = globalThis.AAF_LEARN_RULES;
   const fixes = STORE.learned.map((x) => "SCOPEFIX " + JSON.stringify(x.company) + " -> " + JSON.stringify(R.scopeFix(x)));
   const names = ["Have you worked for Bank of Fictionland?", "Are you a current Bank of Fictionland employee?", "Do you have relatives employed by B&Q Global?",
-    "Are you a family member of a non-US government official?", "Are you a family member of a non-US Government Official?", "Have you worked at Deloitte & Touche LLP?",
+    "Are you a family member of a non-US government official?", "Are you a family member of a non-US Government Official?", "Have you worked at Marlowe & Finch LLP?",
     "Do you know anyone at the Bank of New York Mellon?", "Are you a former Ernst & Young partner?"].map((q) => "COMPANIES " + q + " -> " + JSON.stringify(R.companiesIn(q)));
   const fields = [...document.querySelectorAll(".field-wrapper")].map((w) => {
     const lab = w.querySelector("legend").textContent.trim();

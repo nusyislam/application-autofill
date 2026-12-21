@@ -125,9 +125,38 @@
   dialog.modal .actions{display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end}
   dialog.modal .actions .left{margin-right:auto}
   dialog.modal.wide{max-width:600px}
+  /* Section navigation (optionsnav.js builds it from the headings): a sticky sidebar left of the page on wide windows,
+     never reaching the bottom bar (--bar-h); under 900 px a "Jump to section" dropdown at the top instead. */
+  .nav-jump{display:none}
+  #sideNav ul{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:2px}
+  #sideNav a{display:flex;align-items:center;gap:6px;padding:5px 10px;border-radius:8px;border-left:2px solid transparent;color:var(--label);text-decoration:none;font-size:13px;line-height:1.3}
+  #sideNav li.sub a{padding-left:22px;font-size:12px;color:var(--mut)}
+  #sideNav a:hover{background:var(--tag)}
+  #sideNav a[aria-current]{background:var(--accent-soft);color:var(--accent);border-left-color:var(--accent);font-weight:600}
+  #sideNav .nav-count{margin-left:auto}
+  #sideNav .nav-count[hidden]{display:none}
+  main > section, main > section > h2{scroll-margin-top:16px}
+  @media (min-width:900px){
+    .layout{display:flex;justify-content:center;gap:24px;padding:0 16px}
+    .layout > main{flex:0 1 820px;min-width:0;margin:0;padding:24px 0 120px}
+    #sideNav{flex:0 0 200px;position:sticky;top:0;align-self:flex-start;box-sizing:border-box;padding:24px 0 8px;max-height:calc(100vh - var(--bar-h, 64px) - 16px);overflow-y:auto}
+  }
+  @media (max-width:899.98px){
+    #sideNav{position:sticky;top:0;z-index:5;background:var(--bg);border-bottom:1px solid var(--b);padding:8px 16px}
+    #sideNav ul{display:none}
+    .nav-jump{display:flex;flex-direction:row;align-items:center;gap:8px;font-size:13px;white-space:nowrap}
+    .nav-jump select{flex:1;min-width:0}
+    main > section, main > section > h2{scroll-margin-top:64px}
+  }
+  body.onboarding #sideNav{display:none}
 </style>
 </head>
 <body>
+<div class="layout">
+<nav id="sideNav" aria-label="Sections">
+  <label class="nav-jump">Jump to section<select id="navJump"></select></label>
+  <ul></ul>
+</nav>
 <main>
   <div class="topline">
     <h1>Application Autofill</h1>
@@ -179,6 +208,7 @@
       <label>LinkedIn URL<input data-k="linkedin" autocomplete="off"></label>
       <label>GitHub URL<input data-k="github" autocomplete="off"></label>
       <label>Other website<input data-k="website" autocomplete="off"></label>
+      <label class="full">Professional summary<span class="help">Filled into Summary / About you boxes. Blank = a draft from your resume to review.</span><textarea data-k="professionalSummary" autocomplete="off"></textarea></label>
     </div>
     </form>
   </section>
@@ -361,7 +391,7 @@
   <section>
     <h2>Learned answers</h2>
     <p class="hint">Saved automatically when you answer a question the extension skipped. Edit or delete anything here. Never learned (and never reused): compensation, notice period, file uploads, location / attendance (onsite, hybrid, remote, relocation, commuting), start date / availability, how / where you heard about the job (the How did you hear settings answer those), and sensitive fields. Entries in those categories are tagged and moved to Recently deleted automatically.</p>
-    <h2 style="margin-top:6px">Pending review</h2>
+    <h2 style="margin-top:6px">Pending review <span class="tag" id="pendingCount" hidden></span></h2>
     <p class="hint">Answers learned since your last review. They aren't reused until you approve them. Edit the answer first if needed.</p>
     <div class="row" style="margin:0 0 8px"><button id="approveAll">Approve all</button> <button id="rejectAll">Reject all</button></div>
     <table id="learnedPending"></table>
@@ -383,6 +413,7 @@
     <p id="importStatus" class="status" role="status" style="margin:8px 0 0"></p>
   </section>
 </main>
+</div>
 
 <div class="bar"><div class="inner">
   <button id="save" class="primary">Save</button><span id="saved" role="status"></span>
@@ -495,5 +526,6 @@
 <script src="onboarding.js"></script>
 <script src="prefill.js"></script>
 <script src="importer.js"></script>
+<script src="optionsnav.js"></script>
 </body>
 </html>

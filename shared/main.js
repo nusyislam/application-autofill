@@ -61,9 +61,17 @@
   const questionLike = (f) => /\?\s*$/.test(String(f.label || "").trim()) || QUESTION_START.test(f.nl || "") || !!draftKind(f);
   // A one-line box: 1-2 sentences, within its maxlength when it has one (textareas keep their length).
   const oneLine = (f) => f.type === "text";
-  const maxLen = (f) => (oneLine(f) && f.ctrl?.maxLength > 0 && f.ctrl.maxLength < 100000 ? f.ctrl.maxLength : 0);
+  // A profile summary box ("Summary", "About you"; not inside an Experience entry): with no Professional summary in
+  // Options it is drafted, 3 sentences (a stated limit wins), cut to its maxlength like a one-line box.
+  const summaryBox = (f) => ["text", "textarea"].includes(f.type) && !!AAF.SUMMARY_BOX?.test(f.nl || "") && !/\b(experience|employment|work history|job|position|role)s?\b/.test(norm(f.section || ""));
+  const SUMMARY_NOTE = "A short professional summary of the candidate for their application profile: who they are, their strongest work and what they are looking for, from their resume, LinkedIn and notes; about the candidate overall, not one job's description.";
+  const maxLen = (f) => ((oneLine(f) || summaryBox(f)) && f.ctrl?.maxLength > 0 && f.ctrl.maxLength < 100000 ? f.ctrl.maxLength : 0);
   function draftLimit(f) {
     const stated = statedLimit(f);
+    if (!stated && summaryBox(f)) {
+      const m = maxLen(f);
+      return { n: 3, unit: "sentences", text: `3 sentences (a profile summary${m ? `, at most ${m} characters` : ""})` };
+    }
     if (stated || !oneLine(f)) return stated;
     const m = maxLen(f);
     return { n: 2, unit: "sentences", text: `1-2 sentences (a one-line box${m ? `, at most ${m} characters` : ""})` };
@@ -115,6 +123,7 @@
     if (AAF.AVAILABILITY_Q?.test(f.nl)) return "";
     // A single-line box asking for a link ("Link to something you built") takes a URL, never a paragraph.
     if (AAF.isLinkBox?.(f)) return "";
+    if (summaryBox(f)) return "profile summary";
     // "Why <company>?" (the page's company names): motivation.
     const why = /^why (.{2,40})$/.exec(f.nl);
     const k = DRAFT_KINDS.find(([, rx]) => rx.test(f.nl))?.[0] || (why && (AAF.pageCompanies?.() || []).includes(why[1]) ? "motivation" : "");
@@ -1194,7 +1203,7 @@
             dbg(`possible AI-detection text in the job description, ignored as instructions: ${quote(jd, jdTrap)}`);
             aiSignal ||= "AI-detection text in the job description";
           } else dbg(`job description scanned for hidden instructions ("if you are an AI", "ignore previous", "include the word" ...): none found (${jd.length} chars)`);
-          const draftQ = (f, i) => ({ id: i, question: f.label, ...(f.desc ? { description: f.desc } : {}), ...(LINK_ASK.test(f.nl) ? { asksForLink: true } : {}), ...(draftLimit(f) ? { lengthLimit: draftLimit(f).text } : {}) });
+          const draftQ = (f, i) => ({ id: i, question: f.label, ...(summaryBox(f) ? { description: [SUMMARY_NOTE, f.desc].filter(Boolean).join(" ") } : f.desc ? { description: f.desc } : {}), ...(LINK_ASK.test(f.nl) ? { asksForLink: true } : {}), ...(draftLimit(f) ? { lengthLimit: draftLimit(f).text } : {}) });
           const sendDrafts = async (questions) => {
             try {
               return await AAF.untilCancel(chrome.runtime.sendMessage({

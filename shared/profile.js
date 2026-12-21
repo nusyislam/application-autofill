@@ -973,6 +973,16 @@
     pennsylvania: "PA", "rhode island": "RI", "south carolina": "SC", "south dakota": "SD", tennessee: "TN", texas: "TX", utah: "UT",
     vermont: "VT", virginia: "VA", washington: "WA", "west virginia": "WV", wisconsin: "WI", wyoming: "WY", "puerto rico": "PR",
   };
+  // A profile summary box's label ("Summary", "Professional summary", "About you", "About yourself", "Bio"; normalized).
+  const SUMMARY_BOX = /^(your |a |short |brief )?(professional |profile |career |personal )?(summary|bio|biography)$|^(tell us |a little |a bit )?about (you|me|yourself)$/;
+  AAF.SUMMARY_BOX = SUMMARY_BOX;
+  // A state's full name from its name or abbreviation ("NY" -> "New York"); "" when it isn't a US state.
+  function stateFullName(s) {
+    const t = norm(String(s || ""));
+    if (!t) return "";
+    const key = STATE_ABBR[t] ? t : Object.keys(STATE_ABBR).find((k) => STATE_ABBR[k].toLowerCase() === t) || "";
+    return key.replace(/\b[a-z]/g, (ch) => ch.toUpperCase()).replace(/\bOf\b/g, "of");
+  }
   // What level of place a location list offers (GlobeQuant: "Where are you currently located?" listed countries, and the
   // location rule typed "New York" into it, options [] twice): "countries" (2+ options are country names and they're at
   // least half the list), "states" (3+ US state names), "regions" (Americas / EMEA / APAC / North America / LATAM ...),
@@ -1192,8 +1202,11 @@
   // overlapping ranges merged so overlapping jobs aren't counted twice, a current job (or one ending after this month)
   // counted up to this month, months counted inclusively (Oct-Nov = 2, as Workable shows periods). A missing start month
   // is taken as January and a missing end month as December (both logged); an entry with no start year is left out.
-  function totalWorkMonths(p) {
+  // keep(x): optional; returns "" to count an entry, else why it is left out (the broad-field rule below).
+  function totalWorkMonths(p, keep) {
     const t = today();
+    const counted = [];
+    const left = [];
     const nowM = t.year * 12 + (t.month - 1);
     const MN = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
     const mnum = (v) => {
@@ -1206,6 +1219,8 @@
     for (const x of p.experiences || []) {
       if (!x || !(x.title || x.company)) continue;
       const name = `${x.title || "?"} at ${x.company || "?"}`;
+      const out = keep ? keep(x) : "";
+      if (out) { left.push(`${name} (${out})`); continue; }
       const sy = +x.startYear;
       if (!sy) { notes.push(`${name} left out (no start year)`); continue; }
       let sm = mnum(x.startMonth);
@@ -1219,7 +1234,7 @@
         e = Math.min(+x.endYear * 12 + em - 1, nowM);
       }
       if (s > nowM) { notes.push(`${name} left out (starts after this month)`); continue; }
-      if (e >= s) spans.push([s, e]);
+      if (e >= s) { spans.push([s, e]); counted.push(name); }
     }
     spans.sort((a, b) => a[0] - b[0] || a[1] - b[1]);
     const merged = [];
@@ -1230,7 +1245,36 @@
     }
     const mm = (v) => `${String((v % 12) + 1).padStart(2, "0")}/${Math.floor(v / 12)}`;
     const months = merged.reduce((n, [s, e]) => n + e - s + 1, 0);
-    return { months, ranges: merged.map(([s, e]) => `${mm(s)}-${mm(e)}`), notes };
+    return { months, ranges: merged.map(([s, e]) => `${mm(s)}-${mm(e)}`), notes, counted, left };
+  }
+  // Years of experience in broad engineering fields ("How many years of experience do you have in software engineering,
+  // AI engineering, data engineering, or solutions engineering?"): the fields the question names, when EVERY one is a
+  // broad engineering field (software / AI / ML / data / solutions / platform / backend / full-stack engineering or
+  // development; a bare "AI" in "AI, ML or data engineering" takes the last item's "engineering"); null otherwise (a
+  // tool, language or niche domain: "Python", "electronic trading", "Kubernetes", which stay yours).
+  const BROAD_FIELD = /^(software|ai|ml|ai ml|artificial intelligence|machine learning|data|solutions?|platform|backend|back end|frontend|front end|full stack|fullstack)( engineering| development)$/;
+  function broadFields(label) {
+    const raw = String(label || "").replace(/\([^)]*\)/g, " ");
+    const m = raw.match(/\byears?\s+of\s+(?:(?:total|overall|professional|work|working|industry|hands[- ]on|paid)\s+)*experience\b([^?]*)/i);
+    if (!m) return null;
+    let rest = m[1].replace(/^\s*(?:do|did|have)\s+you\s+(?:have|had|got)\b/i, "").replace(/^\s*(?:in total|in all|so far|combined)\b/i, "");
+    const lead = rest.match(/^\s*,?\s*(?:in|with|across|doing|as an?|as)\s+(?:the\s+)?(?:(?:fields?|areas?|domains?)\s+of\s+|any\s+of\s+)?/i);
+    if (!lead) return null;
+    rest = rest.slice(lead[0].length).replace(/\s*\b(?:roles?|positions?|jobs?|work|combined|in total|total|fields?|areas?)\s*[.!]?\s*$/i, "");
+    const parts = rest.split(/\s*(?:,|;|\/|&|\band\b|\bor\b)\s*/i).map((x) => norm(x)).filter(Boolean);
+    if (!parts.length) return null;
+    const suffix = (parts[parts.length - 1].match(/ (engineering|development)$/) || [])[0] || "";
+    const fields = parts.map((x) => (/ (engineering|development)$/.test(x) ? x : x + suffix));
+    return fields.every((x) => BROAD_FIELD.test(x)) ? fields : null;
+  }
+  // An experience entry that fits those fields: its title says engineer / engineering / developer / software / AI / ML /
+  // data; never a teaching assistant / tutor / grader (academic) or a non-technical title. A fellowship counts only by
+  // its title ("AI/ML Fellow", "AI Engineering Fellow"). "" = counted, else why it is left out.
+  function broadFieldWhy(x) {
+    const ti = norm(x.title || "");
+    if (jobType(x) === "academic") return "teaching / academic role";
+    if (/\bdata entry\b/.test(ti)) return "not an engineering title";
+    return /\b(engineers?|engineering|developers?|development|software|ai|ml|machine learning|data|full stack)\b/.test(ti) ? "" : "not an engineering / software / AI / ML / data title";
   }
   // The option of a range list that holds an exact number of years (1.67 -> "1-2 years"; "0-1" only below 1): ranges
   // "a-b" / "a to b" (a <= v < b; the last one also holds b), "less than / under / < N" (v < N), "N+ / N or more / more
@@ -1937,15 +1981,19 @@
       (pro && !pro.excludesInterns && onlyFiller(pro.rest)) ||
       (bareTotal !== undefined && onlyFiller(bareTotal)) ||
       (!!namedTotal && onlyFiller(namedTotal[3])));
-    if ((isTotal || (pro && !pro.excludesInterns)) && ["text", "textarea", "radio", "dropdown", "checkgroup"].includes(f.type)) {
-      if (postGrad || !isTotal) {
+    // Broad engineering fields named after the question ("... in software engineering, AI engineering, data engineering,
+    // or solutions engineering?"): the entries whose title fits (`broadFieldWhy`), merged and formatted like the total;
+    // a tool / language / niche domain among the fields, "relevant", post-graduation or full-time-only wording = yours.
+    const broad = !isTotal && !postGrad && !/\b(relevant|related)\b/.test(L) && !(pro && pro.excludesInterns) && !/\bnon ?intern|\bfull ?time\b/.test(L) ? broadFields(f.label) : null;
+    if ((isTotal || broad || (pro && !pro.excludesInterns)) && ["text", "textarea", "radio", "dropdown", "checkgroup"].includes(f.type)) {
+      if (!broad && (postGrad || !isTotal)) {
         if (!namedLogged.has("proyears|" + f.label)) {
           namedLogged.add("proyears|" + f.label);
           dbg(`work experience: ${postGrad ? "post-graduation experience" : "experience in a particular domain, skill or tool"} is yours to count, left for you (never Claude): ${f.label.slice(0, 80)}`);
         }
         return NEEDS;
       }
-      const r = totalWorkMonths(p);
+      const r = broad ? totalWorkMonths(p, broadFieldWhy) : totalWorkMonths(p);
       const yrs = Math.floor(r.months / 12);
       const rem = r.months % 12;
       const half = Math.floor((r.months / 12) * 2) / 2;
@@ -1960,6 +2008,10 @@
       else if (asksYM) { v = ym; how = "years and months"; }
       else if (asksMonths) { v = String(r.months); how = "months"; }
       else { v = String(half); how = "years, rounded down to the nearest 0.5"; }
+      if (broad && !namedLogged.has("proyears|" + f.label)) {
+        namedLogged.add("proyears|" + f.label);
+        dbg(`years of experience in broad engineering fields [${broad.join(", ")}]: ${r.months} month${r.months === 1 ? "" : "s"} from ${r.ranges.length} merged range${r.ranges.length === 1 ? "" : "s"} (${r.ranges.join(", ") || "none"}); counted: ${r.counted.join("; ") || "none"}; left out: ${r.left.join("; ") || "none"}${r.notes.length ? "; " + r.notes.join("; ") : ""} -> ${typeof v === "string" ? `"${v}" (${how})` : `${how} (a list of ranges)`}, blue: ${f.label.slice(0, 80)}`);
+      }
       if (!namedLogged.has("proyears|" + f.label)) {
         namedLogged.add("proyears|" + f.label);
         dbg(`work experience: ${r.months} month${r.months === 1 ? "" : "s"} from ${r.ranges.length} merged range${r.ranges.length === 1 ? "" : "s"} (${r.ranges.join(", ") || "none"})${r.notes.length ? "; " + r.notes.join("; ") : ""} -> ${typeof v === "string" ? `"${v}" (${how}` : `${how} (a list of ranges`}; internships, fellowships, part-time and TA roles count), blue: ${f.label.slice(0, 80)}`);
@@ -2150,11 +2202,37 @@
     // Former / other names ("Former Last Name"): none in the profile, left blank (not the last-name rule).
     if (S(/\b(former|previous|prior|other|birth) (last |family |first )?(name|surname)s?\b|\balias(es)?\b|\bnames? used\b/)) return SKIP;
     if (S(/^address type$/)) return ["Home"];
-    // Free-text boxes that are yours, never a rule, Claude or a draft (Workable's "Profile" / "Details" sections): a profile
-    // summary and a typed cover letter stay blank (yellow when required; the cover letter file is skipped the same way on
+    // Free-text boxes that are yours, never a rule, Claude or a draft (Workable's "Profile" / "Details" sections): a typed
+    // cover letter stays blank (yellow when required; the cover letter file is skipped the same way on
     // Greenhouse / Rippling); a headline is filled only from a headline you saved (profile.headline; Options has no box for
     // it yet), else blank.
-    if (["text", "textarea"].includes(f.type) && /^(your |professional |profile |career )?(summary|cover letter)$/.test(L)) {
+    // A profile summary box (Workable's required "Summary"; "Professional summary", "About you", "Bio" on any portal; never
+    // a role's summary inside an Experience entry, which is a section field with its own rule): Options "Professional
+    // summary" when set, blue, cut at a sentence end to the box's maxlength (logged); when it's empty the box goes on to
+    // the draft path (shared/main.js: a 3-sentence draft from your resume, LinkedIn and notes, outlined as a draft).
+    if (["text", "textarea"].includes(f.type) && SUMMARY_BOX.test(L) && !/\b(experience|employment|work history|job|position|role)s?\b/.test(norm(f.section || ""))) {
+      const s = String(p.professionalSummary || "").replace(/\r\n?/g, "\n").trim();
+      if (!s) {
+        if (!namedLogged.has("summary|" + f.label)) {
+          namedLogged.add("summary|" + f.label);
+          dbg(`profile summary: no Professional summary in Options; goes to the draft path (3 sentences from your resume, LinkedIn and notes): ${f.label.slice(0, 80)}`);
+        }
+        return undefined;
+      }
+      const max = f.ctrl?.maxLength > 0 && f.ctrl.maxLength < 100000 ? f.ctrl.maxLength : 0;
+      let v = s;
+      if (max && s.length > max) {
+        const m = [...s.slice(0, max + 1).matchAll(/[.!?](?=\s|$)/g)].pop();
+        v = m ? s.slice(0, m.index + 1).trim() : "";
+      }
+      if (!namedLogged.has("summary|" + f.label)) {
+        namedLogged.add("summary|" + f.label);
+        dbg(`profile summary: your Professional summary from Options (${s.length} characters)${max && s.length > max ? (v ? `; the box takes ${max}, cut at a sentence end to ${v.length}` : `; the box takes ${max} and not even the first sentence fits, left for you`) : ""}${v ? ", blue" : ""}: ${f.label.slice(0, 80)}`);
+      }
+      if (!v) return f.required ? NEEDS : SKIP;
+      return FIX(AAF.literal(v));
+    }
+    if (["text", "textarea"].includes(f.type) && /^(your |professional |profile |career )?(cover letter)$/.test(L)) {
       if (!namedLogged.has("ownbox|" + f.label)) {
         namedLogged.add("ownbox|" + f.label);
         dbg(`${L}: ${f.required ? "required, left for you (yellow)" : "optional, left blank"} (your own writing; never a rule, Claude or a draft)`);
@@ -2498,7 +2576,10 @@
     // relocation rules', as before; "Which states are you authorized to work in?" is work authorization (no "from").
     const WORK_STATE = /\b(?:which|what) (?:u s |us |american )*(state|province)\b (?:would|will|do|are|could) you (?:primarily |mainly |mostly |plan to |intend to |expect to |be |most likely |likely )*(?:work|working) (?:from|out of)\b|\b(?:which|what) (?:u s |us |american )*(state|province)\b (?:do|would|will) you (?:currently |presently |primarily |permanently )*(?:live|reside|be living|be residing) in\b|\b(?:state|province) (?:you would|you will|you d|youd|would you) (?:primarily |mainly )?work from\b/;
     const workStateKind = !/\brelocat/.test(L) && L.length <= 160 && WORK_STATE.test(L) ? "state" : "";
-    const cityStateAsk = ["text", "textarea"].includes(f.type) && L.length <= 160 && !/\blocation\b/.test(L) && !/^(are|do|have|will|is|would|can|could|were) you\b/.test(L) &&
+    // A box asking for city, state / region AND country ("City, State, Country") is the city / region / country rule's
+    // (below): it keeps the country.
+    const cityRegionLabel = f.type === "text" && L.length <= 60 && /^(your |current )?city\b.*\b(state|region|province)\b.*\bcountry$/.test(L);
+    const cityStateAsk = !cityRegionLabel && ["text", "textarea"].includes(f.type) && L.length <= 160 && !/\blocation\b/.test(L) && !/^(are|do|have|will|is|would|can|could|were) you\b/.test(L) &&
       ((cityWord && placeCtx) || (stateWord && /\b(state|province) (where|in which|you)\b|\b(your|current|home) (state|province)\b|\b(state|province) of residence\b/.test(L)) ||
         (ctx.category === "residence" && /\b(city|town|state|province|where|based|located|reside|live)\b/.test(L)) || !!workStateKind);
     // The same on a dropdown / radio (Vantora, Greenhouse: "Which U.S. State or Canadian Province do you reside in?" was
@@ -2568,13 +2649,25 @@
     // An "Address" box whose helper text asks for the city, region / state and country, not a street (Workable: "Include
     // your city, region, and country, so that employers can easily manage your application."; the box is a location
     // search that Workable prefills with a guess): "City, State, Country" from your address, never the street.
-    if (/^(current |home |your )?address$/.test(L) && f.type === "text" && !ctx.splitAddress && f.desc && /\bcity\b/.test(f.desc) && /\bcountry\b/.test(f.desc) && !/\bstreet\b/.test(f.desc)) {
-      const v = [p.city, p.state, p.country].map((x) => String(x || "").trim()).filter(Boolean).join(", ");
+    // A city / region / country box is a location question, not a street address (a live Workable fill typed the
+    // address's neighborhood city): the application location search term (a city; "New York, NY" gives its own state),
+    // else your address city, then the state's full name and the country ("New York, New York, United States"). Any
+    // portal: also a text box labelled "City, State, Country" / "City, region and country". On a street-address form
+    // (address line / zip fields) such a box takes your address city, and the street fields keep your real address.
+    const cityRegionBox = f.type === "text" && (
+      (!ctx.splitAddress && /^(current |home |your )?address$/.test(L) && f.desc && /\bcity\b/.test(f.desc) && /\bcountry\b/.test(f.desc) && !/\bstreet\b/.test(f.desc)) ||
+      cityRegionLabel);
+    if (cityRegionBox) {
+      const ac = ctx.splitAddress ? { city: p.city || "", st: STATE_ABBR[norm(p.state || "")] || p.state || "", from: "your address (this form has street-address fields)" } : askCity(p);
+      const stName = stateFullName(ac.st) || String(p.state || "").trim();
+      const c = String(p.country || "").trim();
+      const country = US_NAME.test(norm(c)) ? "United States" : c;
+      const v = ac.city ? [ac.city, stName, country].filter(Boolean).join(", ") : "";
       if (!namedLogged.has("addrcity|" + f.label)) {
         namedLogged.add("addrcity|" + f.label);
-        dbg(`address (the box asks for city, region and country, not a street): ${v ? `"${v}" from your address` : "no city in your profile, left for you"}`);
+        dbg(`city / region / country box (a location question, not a street address): ${v ? `"${v}" (city from ${ac.fromCity || ac.from}, the state's full name, the country), blue` : "no city in your profile, left for you"}: ${f.label.slice(0, 80)}`);
       }
-      return p.city ? FIX(v) : f.required ? NEEDS : SKIP; // blue: derived from your address, double-check it
+      return v ? FIX(v) : f.required ? NEEDS : SKIP; // blue: derived from your settings, double-check it
     }
     // One field for the whole address, only when the form doesn't split it into line / city / zip.
     if (/^(current |home |permanent |residential )?(mailing |street |home )?address$/.test(L) && ["text", "textarea"].includes(f.type) && !ctx.splitAddress)
