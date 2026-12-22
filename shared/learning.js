@@ -419,5 +419,5 @@
     return hit.a;
   }
 
-  Object.assign(AAF, { exactLearnedOption, learnedFill, sendLearn, learnSweep, watchSubmit, learnCheck, state, loadState, findLearned, learnedScope: scopeOf, learnBlock, pageCompanies, companyIn, usableLearned: usable, jobSearchPage, findLearnedFor, genericLabel, isProductUsage, noClaudeWhy, isRelationshipQ: isRelationship, SENSITIVE, AVAILABILITY_Q, isSecretInput, isSensitive, onApplicationPage, learn });
+  Object.assign(AAF, { exactLearnedOption, learnedFill, sendLearn, learnSweep, watchSubmit, isSubmitControl, learnCheck, state, loadState, findLearned, learnedScope: scopeOf, learnBlock, pageCompanies, companyIn, usableLearned: usable, jobSearchPage, findLearnedFor, genericLabel, isProductUsage, noClaudeWhy, isRelationshipQ: isRelationship, SENSITIVE, AVAILABILITY_Q, isSecretInput, isSensitive, onApplicationPage, learn });
 })();

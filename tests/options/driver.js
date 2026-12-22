@@ -813,6 +813,246 @@
       await until(() => store().profile?.professionalSummary === "");
       check("cleared and saved: empty again (forms draft one)", store().profile.professionalSummary === "");
     },
+    // The Applications section (applications.js): the tracker's table, sorted, filtered, edited in place, deleted with Undo.
+    async apps() {
+      const rows = () => [...document.querySelectorAll("#appTable tr.app")];
+      const col = (i) => rows().map((r) => r.children[i].textContent);
+      const names = () => col(0).join(", ");
+      const row = (co) => rows().find((r) => r.children[0].textContent === co);
+      const entry = (co) => store().applications.find((x) => x.company === co);
+      const head = (key) => $(`#appTable th button[data-key="${key}"]`);
+      const pickIn = (el, v) => { el.value = v; el.dispatchEvent(new Event("input", { bubbles: true })); el.dispatchEvent(new Event("change", { bubbles: true })); };
+      await until(() => rows().length === 5);
+      check("one row per application, newest fill first", names() === "Fernhollow, Brambleton, Thornfield, Kestrel Labs, Steadfast", names());
+      check("the columns", [...document.querySelectorAll("#appTable th")].map((h) => h.textContent.replace(/ [\u25B2\u25BC]/, "")).join() === "Company,Role,Portal,Filled,Submitted,Status,Link,Delete");
+      const r = row("Thornfield");
+      check("a row: role, portal, dates, status, link", col(1)[2] === "Data Engineer" && r.children[2].textContent === "Workday" && r.children[3].textContent === "2026-12-10" && r.children[4].textContent === "2026-12-11" && r.querySelector("select").value === "submitted" && r.querySelector("a").href.endsWith("Data-Engineer_R-1001") && r.querySelector("a").rel.includes("noopener") && r.querySelector("a").target === "_blank");
+      check("a role that wasn't found says so", row("Steadfast").children[1].textContent === "(not found)");
+      check("listed in the section navigation, one entry", [...document.querySelectorAll('#sideNav a[href="#secApps"]')].length === 1 && $('#sideNav a[href="#secApps"]').textContent.trim() === "Applications");
+      // Sorting: every column, both directions, blanks last.
+      head("company").click();
+      check("sort by company", names() === "Brambleton, Fernhollow, Kestrel Labs, Steadfast, Thornfield" && head("company").closest("th").getAttribute("aria-sort") === "ascending", names());
+      head("company").click();
+      check("again: the other way", names() === "Thornfield, Steadfast, Kestrel Labs, Fernhollow, Brambleton" && head("company").closest("th").getAttribute("aria-sort") === "descending", names());
+      head("role").click();
+      check("sort by role, the blank one last", names() === "Brambleton, Thornfield, Kestrel Labs, Fernhollow, Steadfast", names());
+      head("role").click();
+      check("the blank one last the other way too", names() === "Fernhollow, Kestrel Labs, Thornfield, Brambleton, Steadfast", names());
+      head("portal").click();
+      check("sort by portal", col(2).join() === "Ashby,Greenhouse,iCIMS,Workable,Workday", col(2).join());
+      head("submittedAt").click();
+      check("sort by date submitted: newest first, not submitted last", names() === "Fernhollow, Thornfield, Kestrel Labs, Steadfast, Brambleton", names());
+      head("status").click();
+      check("sort by status, in its own order", rows().map((x) => x.querySelector("select").value).join() === "filled,submitted,interviewing,rejected,offer");
+      head("url").click();
+      check("sort by link", rows().map((x) => x.querySelector("a").host).join() === "apply.workable.com,careers-steadfast.icims.com,job-boards.greenhouse.io,jobs.ashbyhq.com,thornfield.wd5.myworkdayjobs.com");
+      head("filledAt").click();
+      check("sort by date filled", names() === "Fernhollow, Brambleton, Thornfield, Kestrel Labs, Steadfast", names());
+      // Filter and search, together.
+      pickIn($("#appFilter"), "interviewing");
+      check("filter by status", names() === "Kestrel Labs" && $("#appCount").textContent === "1 of 5 applications", $("#appCount").textContent);
+      pickIn($("#appFilter"), "");
+      pickIn($("#appSearch"), "engineer DATA");
+      check("search: every word, any case", names() === "Thornfield", names());
+      pickIn($("#appSearch"), "phone screen");
+      check("search looks in the notes", names() === "Kestrel Labs", names());
+      pickIn($("#appFilter"), "offer");
+      check("filter and search together; nothing matches says so", !rows().length && /No application matches/.test($("#appTable").textContent));
+      pickIn($("#appFilter"), "");
+      pickIn($("#appSearch"), "");
+      // Editing in place, saved at once, outside the page's own Save.
+      pickIn(row("Brambleton").querySelector("select"), "submitted");
+      await until(() => entry("Brambleton").status === "submitted");
+      await settle();
+      check("status changed in the table is saved, with today's submitted date", entry("Brambleton").status === "submitted" && new Date(entry("Brambleton").submittedAt).toDateString() === new Date().toDateString() && row("Brambleton").children[4].textContent !== "");
+      check("the keyboard focus would stay on the row's control", !!row("Brambleton").querySelector('select[data-act="status"]'));
+      pickIn(row("Kestrel Labs").querySelector("select"), "offer");
+      await until(() => entry("Kestrel Labs").status === "offer");
+      check("a later status keeps the submitted date", entry("Kestrel Labs").submittedAt.startsWith("2026-12-02"));
+      const note = row("Thornfield").nextElementSibling.querySelector("textarea");
+      pickIn(note, "Referred by nobody\nSecond line");
+      await until(() => entry("Thornfield").notes);
+      check("notes are saved (line breaks too)", entry("Thornfield").notes === "Referred by nobody\nSecond line", JSON.stringify(entry("Thornfield").notes));
+      check("none of this marks the page unsaved", !unsavedShown());
+      // A fill in another tab.
+      const L = structuredClone(store().applications);
+      L.push({ company: "Nimbus", role: "Analyst", portal: "Lever", url: "https://jobs.lever.co/nimbus/0a1b2c3d-1111-4222-8333-444455557777", filledAt: "2026-12-18T15:00:00.000Z", lastFilledAt: "2026-12-18T15:00:00.000Z", submittedAt: "", status: "filled", notes: "" });
+      await chrome.storage.local.set({ applications: L });
+      await until(() => rows().length === 6);
+      check("an application filled in another tab shows up", names().startsWith("Nimbus"), names());
+      // Delete, Undo, Restore, Delete all.
+      const was = JSON.stringify(entry("Thornfield"));
+      row("Thornfield").querySelector(".app-del").click();
+      await until(() => !entry("Thornfield"));
+      await settle();
+      check("Delete moves it to Recently deleted and offers Undo", !row("Thornfield") && store().applicationsDeleted.length === 1 && $("#undo").style.display === "flex" && $("#undoText").textContent === "Application deleted." && !$("#appDeletedBox").hidden);
+      click("#undoBtn");
+      await until(() => !!entry("Thornfield"));
+      await settle();
+      check("Undo puts it back as it was", JSON.stringify(entry("Thornfield")) === was && !store().applicationsDeleted.length && $("#appDeletedBox").hidden && store().learned.length === 1);
+      row("Steadfast").querySelector(".app-del").click();
+      await until(() => !entry("Steadfast"));
+      await settle();
+      $("#appDeleted .restore").click();
+      await until(() => !!entry("Steadfast"));
+      check("Restore from Recently deleted", entry("Steadfast").status === "rejected" && !entry("Steadfast").deletedAt);
+      const asked = [];
+      window.confirm = (t) => (asked.push(t), false);
+      click("#appDeleteAll");
+      await settle();
+      check("Delete all asks first; No keeps everything", asked.length === 1 && /^Delete all 6 applications\?/.test(asked[0]) && store().applications.length === 6, asked[0]);
+      window.confirm = () => true;
+      click("#appDeleteAll");
+      await until(() => !store().applications.length);
+      await settle();
+      check("Delete all: all in Recently deleted, the table says none", store().applicationsDeleted.length === 6 && /None yet/.test($("#appTable").textContent) && $("#undoText").textContent === "6 applications deleted.");
+      $("#appDeleted .purge").click();
+      await until(() => store().applicationsDeleted.length === 5);
+      click("#undoBtn");
+      await until(() => store().applications.length === 6);
+      check("Undo after Delete all brings all six back", store().applications.length === 6 && !store().applicationsDeleted.length);
+    },
+    // CSV: the exported file (BOM, quoting, formula cells), reading it back, a merge shown before anything is written.
+    async "apps-csv"() {
+      const orig = URL.createObjectURL;
+      let blob = null;
+      URL.createObjectURL = (b) => { blob = b; return orig.call(URL, b); };
+      const L = structuredClone(store().applications);
+      L.find((x) => x.company === "Brambleton").notes = '=HYPERLINK("http://x.example","a")\nsecond, "quoted" line';
+      L.find((x) => x.company === "Thornfield").role = "+Data Engineer";
+      L.find((x) => x.company === "Fernhollow").company = "@Fernhollow";
+      L.find((x) => x.company === "Steadfast").role = "-Analyst";
+      const gh = L.find((x) => x.company === "Brambleton");
+      gh.url += "?gh_src=abc&utm_source=x"; // (a list restored from elsewhere)
+      await chrome.storage.local.set({ applications: L });
+      await until(() => /@Fernhollow/.test($("#appTable").textContent));
+      click("#appCsvOut");
+      await until(() => !!blob);
+      const raw = new Uint8Array(await blob.arrayBuffer());
+      const text = new TextDecoder("utf-8", { ignoreBOM: true }).decode(raw);
+      check("downloads a .csv", window.__downloads.at(-1) === "application-autofill-applications.csv", window.__downloads.join());
+      check("starts with the UTF-8 BOM, then the header", raw[0] === 0xef && raw[1] === 0xbb && raw[2] === 0xbf && text.slice(1).startsWith("Company,Role,Job URL,Portal,Date filled,Date submitted,Status,Notes\r\n"), JSON.stringify(text.slice(0, 90)));
+      check("cells starting with = + - @ get an apostrophe", text.includes("\"'=HYPERLINK(") && text.includes("'+Data Engineer,") && text.includes("'@Fernhollow,") && text.includes("'-Analyst,"));
+      check("a comma, quotes and a line break stay in one quoted cell", text.includes(`"'=HYPERLINK(""http://x.example"",""a"")\nsecond, ""quoted"" line"\r\n`));
+      check("Job URL is the normalized address, without tracking params", text.includes(",https://job-boards.greenhouse.io/brambleton/jobs/4100001,Greenhouse,") && !/gh_src|utm_/.test(text));
+      const choose = async (t) => {
+        const dt = new DataTransfer();
+        dt.items.add(new File([t], "applications.csv", { type: "text/csv" }));
+        $("#appCsvIn").files = dt.files;
+        $("#appCsvIn").dispatchEvent(new Event("change", { bubbles: true }));
+        await until(() => $("#csvDlg").open || $("#appStatus").classList.contains("err"));
+      };
+      const before = JSON.stringify(store().applications);
+      await choose(text);
+      check("the same file again: nothing to add or update, Import disabled", $("#csvCounts").textContent === "0 will be added, 0 updated, 5 already the same." && $("#csvGo").disabled, $("#csvCounts").textContent);
+      click("#csvCancel");
+      await settle();
+      await choose("\uFEFFCompany,Role,Portal,Job URL,Date filled,Date last filled,Date submitted,Status,Notes\r\nBrambleton,Backend Engineer,Greenhouse,https://job-boards.greenhouse.io/brambleton/jobs/4100001,2026-12-14,2026-12-20,,filled,\r\n");
+      check("a file exported before the column change is read, its last-filled date too", $("#csvList li")?.textContent === "Update: Brambleton / Backend Engineer (date last filled)", $("#csvList").textContent);
+      click("#csvCancel");
+      await settle();
+      const merge = [
+        "Company,Role,Job URL,Status,Notes,Date submitted",
+        "Brambleton,Backend Engineer,https://boards.greenhouse.io/embed/job_app?for=brambleton&token=4100001&gh_src=x,interviewing,,",
+        "Nimbus,Analyst,jobs.lever.co/nimbus/0a1b2c3d-1111-4222-8333-444455557777/apply?lever-source=x,submitted,'=1+1,12/15/2026",
+        "Nimbus,Analyst,https://jobs.lever.co/nimbus/0a1b2c3d-1111-4222-8333-444455557777,,,",
+        ",,,,only a note,",
+      ].join("\r\n");
+      await choose(merge);
+      const items = [...document.querySelectorAll("#csvList li")].map((x) => x.textContent);
+      check("the preview says how many are added / updated, and which", $("#csvCounts").textContent === "1 will be added, 1 updated, 0 already the same, 1 skipped." && items[0] === "Add: Nimbus / Analyst" && items[1] === "Update: Brambleton / Backend Engineer (status)" && /^Skipped, line 5/.test(items[2]), `${$("#csvCounts").textContent} ${items.join(" | ")}`);
+      check("nothing is written before Import", JSON.stringify(store().applications) === before);
+      click("#csvCancel");
+      await settle();
+      check("Cancel writes nothing", !$("#csvDlg").open && JSON.stringify(store().applications) === before);
+      await choose(merge);
+      click("#csvGo");
+      await until(() => store().applications.length === 6);
+      await settle();
+      const b = store().applications.filter((x) => x.company === "Brambleton");
+      const n = store().applications.filter((x) => x.company === "Nimbus");
+      check("merged by job, never twice; an empty cell clears nothing", b.length === 1 && b[0].status === "interviewing" && b[0].notes.startsWith("=HYPERLINK(") && b[0].url === "https://job-boards.greenhouse.io/brambleton/jobs/4100001");
+      check("added once, with its date, its address cleaned, the apostrophe taken off", n.length === 1 && n[0].status === "submitted" && n[0].notes === "=1+1" && /^2026-12-15/.test(n[0].submittedAt) && n[0].url === "https://jobs.lever.co/nimbus/0a1b2c3d-1111-4222-8333-444455557777", JSON.stringify(n));
+      check("a summary", $("#appStatus").textContent === "Imported: 1 added, 1 updated.", $("#appStatus").textContent);
+      const now = JSON.stringify(store().applications);
+      await choose("name,age\r\nTest,20\r\n");
+      check("another kind of file: a message, no dialog, nothing written", !$("#csvDlg").open && /can't be imported/.test($("#appStatus").textContent) && JSON.stringify(store().applications) === now, $("#appStatus").textContent);
+    },
+    // The Backup holds the applications: exported, everything deleted, imported again; then a merge with yours.
+    async "apps-backup"() {
+      const orig = URL.createObjectURL;
+      let exported = null;
+      URL.createObjectURL = (b) => { b.text().then((t) => (exported = t)); return orig.call(URL, b); };
+      const flat = (list) => JSON.stringify(list.map((x) => Object.keys(x).sort().map((k) => [k, x[k]])));
+      const mine = JSON.stringify(store().applications);
+      click("#export");
+      await until(() => !!exported);
+      const file = JSON.parse(exported);
+      check("Export JSON includes the applications", JSON.stringify(file.applications) === mine && file.profile.api.key === "");
+      await chrome.storage.local.set({ applications: [], applicationsDeleted: [] });
+      await until(() => /None yet/.test($("#appTable").textContent));
+      await chooseBackup(file);
+      check("the import dialog lists them", $("#impApps").checked && $("#impAppsCount").textContent === "5", $("#impAppsCount").textContent);
+      click("#impGo");
+      await until(() => !$("#importDlg").open);
+      await settle();
+      check("round trip: the same five, every field", flat(store().applications) === flat(JSON.parse(mine)), JSON.stringify(store().applications).slice(0, 200));
+      check("the summary says so", /added 5 applications/i.test($("#importStatus").textContent), $("#importStatus").textContent);
+      check("the table shows them", document.querySelectorAll("#appTable tr.app").length === 5);
+      // Yours changed meanwhile: a status, one deleted; the backup's copy of each must not win or come back.
+      const L = store().applications.map((x) => (x.company === "Thornfield" ? { ...x, status: "offer", notes: "" } : x.company === "Kestrel Labs" ? { ...x, notes: "" } : x)).filter((x) => x.company !== "Steadfast");
+      await chrome.storage.local.set({ applications: L, applicationsDeleted: [{ ...file.applications.find((x) => x.company === "Steadfast"), deletedAt: Date.now(), reason: "deleted by you" }] });
+      await settle();
+      await chooseBackup({ applications: [...file.applications, { company: "Nimbus", role: "Analyst", url: "https://jobs.lever.co/nimbus/0a1b2c3d-1111-4222-8333-444455557777?ref=x", filledAt: "2026-12-01T00:00:00.000Z", status: "submitted" }, { company: "Bad", role: "Link", url: "javascript:alert(1)" }, "junk"] });
+      check("a backup with only applications opens too", $("#importDlg").open && $("#impApps").checked && !$("#impProfile").checked);
+      click("#impGo");
+      await until(() => !$("#importDlg").open);
+      await settle();
+      const by = (co) => store().applications.filter((x) => x.company === co);
+      check("yours win, blanks are filled, no duplicates, a deleted one stays deleted", by("Thornfield").length === 1 && by("Thornfield")[0].status === "offer" && by("Kestrel Labs")[0].notes.startsWith("Phone screen") && !by("Steadfast").length && by("Nimbus").length === 1 && by("Nimbus")[0].portal === "Lever" && store().applications.length === 6, store().applications.map((x) => x.company).join());
+      check("an address that isn't a web page is dropped, never a link", by("Bad")[0].url === "" && !document.querySelector('#appTable a[href^="javascript"]'));
+      check("summary", $("#importStatus").textContent === "Added 2 applications, updated 1 application, skipped 3 duplicates, skipped 1 in your Recently deleted.", $("#importStatus").textContent);
+      await chooseBackup(file);
+      $("#impApps").click();
+      const now = JSON.stringify(store().applications);
+      click("#impGo");
+      await until(() => !$("#importDlg").open);
+      await settle();
+      check("unticked: untouched", JSON.stringify(store().applications) === now);
+      click("#clearAll");
+      click("#clearConfirm");
+      await until(() => !store().profile?.email);
+      check("Clear fields keeps the applications (and its text says so)", JSON.stringify(store().applications) === now && /applications list stays/.test($("#clearDesc").textContent));
+    },
+    async "apps-empty"() {
+      check("nothing tracked yet: says so, nothing to export or delete", /None yet\. Filling an application adds it here\./.test($("#appTable").textContent) && $("#appCsvOut").disabled && $("#appDeleteAll").disabled && $("#appDeletedBox").hidden && $("#appCount").textContent === "0 applications");
+      check("nothing written by just looking", !("applications" in store()));
+      await chooseBackup(BACKUP);
+      check("a backup without applications: the row is off", $("#impApps").disabled && !$("#impApps").checked && $("#impAppsCount").textContent === "none");
+      click("#impCancel");
+    },
+    // In real time at 1280 px (the real navigator.locks): the layout, and the screenshot with --shots.
+    async "apps-view"() {
+      await until(() => document.querySelectorAll("#appTable tr.app").length === 5);
+      const box = $("#secApps").getBoundingClientRect();
+      const wrap = $(".app-scroll");
+      check("the table fits its section, no sideways scrolling", wrap.scrollWidth <= wrap.clientWidth && document.documentElement.scrollWidth <= innerWidth, `${wrap.scrollWidth} in ${wrap.clientWidth}`);
+      check("dates on one line", [...document.querySelectorAll("#appTable time")].every((t) => t.getClientRects().length === 1));
+      check("one-line notes boxes", [...document.querySelectorAll("#appTable textarea")].every((t) => t.getBoundingClientRect().height < 50 && t.getBoundingClientRect().right <= box.right), [...document.querySelectorAll("#appTable textarea")].map((t) => Math.round(t.getBoundingClientRect().height)).join());
+      const sel = [...document.querySelectorAll('#appTable select[data-act="status"]')][1];
+      const key = sel.dataset.key;
+      sel.focus();
+      sel.value = "rejected";
+      sel.dispatchEvent(new Event("change", { bubbles: true }));
+      await until(() => store().applications.some((x) => x.company === "Brambleton" && x.status === "rejected"));
+      await settle();
+      check("the redrawn table keeps the focus on the same control", document.activeElement?.dataset?.act === "status" && document.activeElement.dataset.key === key);
+      document.activeElement.value = "filled";
+      document.activeElement.dispatchEvent(new Event("change", { bubbles: true }));
+      await until(() => store().applications.some((x) => x.company === "Brambleton" && x.status === "filled" && !x.submittedAt));
+      check("back to filled clears the submitted date", store().applications.some((x) => x.company === "Brambleton" && x.status === "filled" && !x.submittedAt));
+      document.activeElement.blur();
+    },
     // Section navigation (optionsnav.js) at 1280 px: built from the headings, a sticky sidebar clear of the page and the
     // bottom bar, a click scrolls to the heading and sets the hash, the active entry follows scrolling, the Pending review
     // count, and a reload lands on the hash.

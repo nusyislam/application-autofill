@@ -1,0 +1,229 @@
+// Application Autofill: the application tracker's page side. After a fill it tells background.js which job this is
+// (company, role, address, portal), and background.js keeps one entry per job in chrome.storage.local (`applications`,
+// see shared/trackrules.js). It only reads what is on the page and in its address: never a request of its own, nothing
+// for Claude.
+//
+// - `AAF.trackFill(stats)` (main.js, end of every fill): adds the job, or updates its last-filled date. Logged
+//   `tracker: added <company> / <role>` / `tracker: updated ...`. Returns { key } while the entry is still "filled", for
+//   the Done toast's "Mark submitted" button.
+// - `AAF.watchSubmission()` (main.js, at load): your click on the page's own submit button arms a watch (sessionStorage,
+//   10 minutes, so it survives the page change); the entry is marked submitted only when the page then says so: the
+//   portal's confirmation address, or a sentence like "Thank you for applying" that wasn't there before the click. A click
+//   alone never marks anything.
+(() => {
+  const AAF = globalThis.AAF;
+  if (!AAF.once("tracker")) return;
+  const T = globalThis.AAF_TRACK;
+  const { dbg, norm } = AAF;
+  const JOB = "aaf-track-job"; // sessionStorage: this tab's job, for steps whose address has no job id
+  const ARMED = "aaf-track-armed"; // sessionStorage: { key, at, doc, had } since your submit click
+  const JOB_MS = 2 * 3600e3;
+  const ARM_MS = 10 * 60e3;
+  const docId = `${Date.now()}-${Math.random()}`;
+
+  const get = (k) => {
+    try {
+      return JSON.parse(sessionStorage.getItem(k) || "null");
+    } catch {
+      return null;
+    }
+  };
+  const put = (k, v) => {
+    try {
+      if (v) sessionStorage.setItem(k, JSON.stringify(v));
+      else sessionStorage.removeItem(k);
+    } catch {}
+  };
+  const send = async (msg) => {
+    try {
+      return await chrome.runtime.sendMessage(msg);
+    } catch {
+      return null;
+    }
+  };
+
+  // ------------------------------------------------------------- which job
+  // The page's address (AAF_TEST_URL, main world only, stands in for it in fixtures), else the job page around the form's
+  // iframe when that is readable (iCIMS: same origin).
+  function here() {
+    const urls = [globalThis.AAF_TEST_URL || location.href];
+    try {
+      if (parent !== window) urls.push(parent.location.href);
+    } catch {}
+    const jobs = urls.map((u) => T.jobUrl(u)).filter(Boolean);
+    return jobs.find((j) => j.key) || jobs[0] || null;
+  }
+  // The address's own job id, else the job this tab was last on (a later step without the id in its address).
+  function currentJob() {
+    const j = here();
+    if (!j) return null; // not a web page (a local file)
+    const host = (u) => new URL(u).hostname;
+    if (j.key) {
+      const kept = get(JOB);
+      const same = kept?.key === j.key;
+      const job = { key: j.key, url: j.url, portal: j.portal, company: j.company || (same && kept.company) || "", role: j.role || (same && kept.role) || "", at: Date.now() };
+      put(JOB, job);
+      return job;
+    }
+    const kept = get(JOB);
+    return kept && Date.now() - kept.at < JOB_MS && host(kept.url) === host(j.url) ? kept : { key: "", url: j.url };
+  }
+
+  // ------------------------------------------------------------- company and role
+  const flat = (s) => norm(s).replace(/ /g, "");
+  const tidy = (s) => String(s || "").replace(/\s+/g, " ").trim();
+  const NOT_ROLE = /^(apply|apply now|apply for this (job|position|role)|(job )?application( form)?|submit your application|ready to apply|my (information|experience)|careers?|jobs?|search jobs|open positions|welcome.*|sign in|log ?in|create (an )?account|candidate (home|profile)|thank you.*|workday|personal information|review)$/;
+  // "Job Application for <role> at <company>" (Greenhouse), "<role> @ <company>" (Ashby), "<company> - <role>" (Lever),
+  // "<role> - <company>" (Workable, Rippling, Gem). In the dashed ones the end that is the company the address names is
+  // the company, whatever the order.
+  function fromTitle(portal, names) {
+    const t = tidy(document.title);
+    const m = /^job application for (.+) at (.+)$/i.exec(t) || /^(.+) @ (.+)$/.exec(t);
+    if (m) return { role: m[1], company: m[2] };
+    const parts = t.split(/\s+[-–—|]\s+/);
+    if (parts.length < 2) return {};
+    const first = { company: parts[0], role: t.slice(parts[0].length).replace(/^\s+[-–—|]\s+/, "") };
+    const end = parts[parts.length - 1];
+    const last = { company: end, role: t.slice(0, t.length - end.length).replace(/\s+[-–—|]\s+$/, "") };
+    const exact = (x) => names.some((n) => flat(n) === flat(x));
+    const loose = (x) => names.some((n) => AAF.sameCompany?.(n, x));
+    for (const is of [exact, loose]) {
+      if (is(end)) return last;
+      if (is(parts[0])) return first;
+    }
+    return portal === "lever" ? first : /^(workable|rippling|gem)$/.test(portal) ? last : {};
+  }
+  // The first source that has it: the adapter's reading of the job header, the page's JobPosting JSON-LD, the page title,
+  // the address. A header that shares no word with the role in the address ("My Information") isn't the role.
+  function companyAndRole(job) {
+    const names = [job.company, ...(AAF.pageCompanies?.() || [])].filter(Boolean);
+    let head = {};
+    try {
+      head = AAF.adapter?.jobMeta?.() || {};
+    } catch (e) {
+      dbg(`tracker: the job header couldn't be read (${e.message})`);
+    }
+    const ld = AAF.jobFromLD?.(document) || {};
+    const title = fromTitle(job.portal, names);
+    const words = new Set(norm(job.role).split(" ").filter((w) => w.length > 2));
+    const okRole = (s) => s && s.length <= 200 && !NOT_ROLE.test(norm(s)) && (!words.size || norm(s).split(" ").some((w) => words.has(w)));
+    const okCo = (s) => s && s.length <= 100;
+    const pick = (list, ok) => list.map(([from, v]) => [from, tidy(v)]).find(([, v]) => ok(v)) || ["", ""];
+    const known = names[names.length - 1] || "";
+    const [roleFrom, role] = pick([["job header", head.role], ["JSON-LD", ld.title], ["page title", title.role], ["address", job.role]], okRole);
+    const [coFrom, company] = pick([["job header", head.company], ["JSON-LD", ld.company], ["page title", title.company], ["address", job.company], ["page", known.replace(/(^| )\S/g, (c) => c.toUpperCase())]], okCo);
+    return { role, company, roleFrom, coFrom };
+  }
+
+  async function trackFill(stats) {
+    try {
+      const job = currentJob();
+      if (!job || !AAF.alive()) return null;
+      if (!job.key) {
+        dbg("tracker: not added: no job id in this page's address");
+        return null;
+      }
+      if (!(stats.filled + stats.kept)) {
+        dbg("tracker: not added: nothing was filled");
+        return null;
+      }
+      const m = companyAndRole(job);
+      const r = await send({ type: "TRACK_FILL", entry: { company: m.company, role: m.role, url: job.url, portal: T.PORTALS[AAF.adapter?.name] || "" } });
+      if (!r?.entry) {
+        dbg(`tracker: couldn't save this application${r?.error ? ` (${r.error})` : ""}`);
+        return null;
+      }
+      if (r.added) {
+        if (!m.role) dbg("tracker: role title not found on this page (header, JSON-LD, page title, address), left blank");
+        if (!m.company) dbg("tracker: company not found on this page, left blank");
+        dbg(`tracker: added ${T.label(r.entry)} (${[m.coFrom && `company from the ${m.coFrom}`, m.roleFrom && `role from the ${m.roleFrom}`, r.entry.portal].filter(Boolean).join(", ")})`);
+      } else dbg(`tracker: updated ${T.label(r.entry)} (last filled ${T.dayOf(r.entry.lastFilledAt)}; status ${r.entry.status})`);
+      return r.entry.status === "filled" ? { key: job.key } : null;
+    } catch (e) {
+      dbg(`tracker: failed: ${e.message}`); // never in the way of the fill's own result
+      return null;
+    }
+  }
+
+  // ------------------------------------------------------------- submitted
+  // Sentences on the page that say the application went through. Short status words ("Application submitted") only as a
+  // heading or in a dialog / alert, never in a list or table (a candidate home page lists other jobs' statuses).
+  function confirmations() {
+    const out = new Set();
+    for (const l of (document.body?.innerText || "").split("\n")) {
+      const s = T.confirmText(l);
+      if (s) out.add(s);
+    }
+    for (const el of document.querySelectorAll('h1, h2, h3, h4, [role="heading"], [role="alert"], [role="status"], [role="dialog"], [role="alertdialog"]')) {
+      if (el.closest('table, ul, ol, [role="table"], [role="grid"], [role="list"]') || !AAF.visible(el)) continue;
+      const s = T.confirmText(el.innerText, { short: true });
+      if (s) out.add(s);
+    }
+    return [...out];
+  }
+  // Why this page counts as the confirmation for the armed click, or "".
+  function confirmed(a) {
+    const cur = here();
+    if (cur?.key && cur.key !== a.key) return ""; // another job's page
+    if (T.confirmationUrl(globalThis.AAF_TEST_URL || location.href)) return "the portal's confirmation page";
+    const seen = confirmations();
+    if (a.doc === docId) {
+      const s = seen.find((x) => !a.had.includes(x));
+      return s ? `"${s.slice(0, 100)}"` : "";
+    }
+    // A new page: the application form must be gone (a rejected submit shows it again).
+    return seen.length && !AAF.adapter.isFormPage() ? `"${seen[0].slice(0, 100)}"` : "";
+  }
+  let timer = 0;
+  let saving = false;
+  async function check() {
+    if (saving) return false;
+    const a = get(ARMED);
+    if (!a || !AAF.alive()) {
+      clearInterval(timer);
+      timer = 0;
+      return false;
+    }
+    if (Date.now() - a.at > ARM_MS) {
+      put(ARMED, null);
+      dbg("tracker: no confirmation page within 10 minutes of your submit click; the status stays as it is");
+      return false;
+    }
+    const why = confirmed(a);
+    if (!why) return false;
+    saving = true;
+    const r = await send({ type: "TRACK_SUBMIT", key: a.key });
+    saving = false;
+    if (!r || r.error) return false; // not saved (the worker was restarting): the next check tries again
+    put(ARMED, null);
+    if (!r.entry) dbg(`tracker: submission confirmed (${why}), but this job isn't in the tracker (never filled here): nothing marked`);
+    else if (r.changed) dbg(`tracker: submission confirmed after your submit click (${why}): ${T.label(r.entry)} marked submitted`);
+    else dbg(`tracker: submission confirmed (${why}); ${T.label(r.entry)} already is ${r.entry.status}`);
+    return true;
+  }
+  const poll = () => (timer ||= setInterval(check, 1500));
+  const NOT_SUBMIT = /^(next|continue|save\b.*|back|previous|search|cancel|upload|attach|remove|add\b.*|delete|edit|log ?in|sign ?in|sign ?up|create (an )?account|close)$/;
+  async function arm(el) {
+    const b = el?.closest?.('button, input[type="submit"], [role="button"]');
+    if (AAF.filling || AAF.adapter.passiveFrame?.() || !AAF.adapter.isFormPage() || (b && NOT_SUBMIT.test(norm(b.innerText || b.value || "")))) return;
+    const job = currentJob();
+    if (!job?.key) return;
+    const was = get(ARMED);
+    // A second click while the first one's confirmation is already showing.
+    if (was?.key === job.key && was.doc === docId && confirmed(was)) return void check();
+    put(ARMED, { key: job.key, at: Date.now(), doc: docId, had: confirmations() });
+    if (!(was?.key === job.key && was.doc === docId)) dbg("tracker: you clicked submit; it's marked submitted only if a confirmation page follows");
+    poll();
+  }
+  function watchSubmission() {
+    const trusted = (e) => AAF.trustedEvent(e);
+    document.addEventListener("click", (e) => { if (trusted(e) && AAF.isSubmitControl(e.target)) arm(e.target); }, true);
+    document.addEventListener("submit", (e) => { if (trusted(e)) arm(e.submitter); }, true);
+    if (get(ARMED)) {
+      check();
+      poll();
+    }
+  }
+
+  Object.assign(AAF, { trackFill, watchSubmission });
+})();

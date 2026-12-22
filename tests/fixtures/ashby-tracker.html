@@ -1,0 +1,91 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Machine Learning Engineer @ Kestrel Labs</title>
+<!-- Application tracker on Ashby (fake data, fictional Kestrel Labs): one entry across tracking params; the form's own 'Thank you for applying' intro is no confirmation, a rejected submit isn't either; the success message after the click is. -->
+<script>
+window.__logs = [];
+window.__errors = [];
+const origLog = console.log;
+console.log = (...a) => {
+  if (a[0] === "[autofill]") window.__logs.push(a.slice(1).map((x) => (typeof x === "string" ? x : JSON.stringify(x))).join(" "));
+  origLog(...a);
+};
+window.addEventListener("error", (e) => window.__errors.push("error: " + e.message + " @ " + (e.filename || "").split("/").pop() + ":" + e.lineno));
+window.addEventListener("unhandledrejection", (e) => window.__errors.push("rejection: " + (e.reason && e.reason.stack || e.reason)));
+const STORE = {
+  profile: { firstName: "Test", lastName: "Applicant", email: "test@example.com", answers: { workAuth: "Yes" }, eeo: {}, api: {} },
+  settings: { useAI: false, learn: true, drafts: false },
+  learned: [],
+};
+let onMsg = null;
+window.chrome = {
+  storage: {
+    local: {
+      get: async (keys) => {
+        const ks = typeof keys === "string" ? [keys] : Array.isArray(keys) ? keys : Object.keys(keys || {});
+        const out = {};
+        for (const k of ks) if (STORE[k] !== undefined) out[k] = JSON.parse(JSON.stringify(STORE[k]));
+        return out;
+      },
+      set: async (o) => void Object.assign(STORE, JSON.parse(JSON.stringify(o))),
+    },
+    onChanged: { addListener: () => {} },
+  },
+  runtime: { id: "test-extension", onMessage: { addListener: (fn) => (onMsg = fn) }, sendMessage: async (m) => (/^TRACK_/.test(m.type) ? undefined : {}) }, // no worker yet: no reply
+};
+window.__runFill = () => new Promise((res) => onMsg({ type: "FILL" }, {}, res));
+</script>
+</head>
+<body>
+
+<div id="page">
+<p>Thank you for applying to Kestrel Labs. Please answer every question below.</p>
+<div class="ashby-application-form-container"><div class="ashby-application-form-section-container">
+  <div class="ashby-application-form-field-entry" data-field-path="_systemfield_name"><label class="ashby-application-form-question-title _required_1" for="_systemfield_name">Name</label><input class="ashby-application-form-input-text" id="_systemfield_name" name="_systemfield_name" type="text" required></div>
+  <div class="ashby-application-form-field-entry" data-field-path="_systemfield_email"><label class="ashby-application-form-question-title _required_1" for="_systemfield_email">Email</label><input class="ashby-application-form-input-text" id="_systemfield_email" name="_systemfield_email" type="text" required></div>
+</div></div>
+<div id="msg"></div>
+<button type="button" id="submit">Submit Application</button>
+</div>
+<pre id="out"></pre>
+<!--SCRIPTS-->
+<!--BACKGROUND-->
+<script>
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const lines = [];
+const flush = (what) => { for (const l of window.__logs.splice(0)) if (/tracker/.test(l)) lines.push("LOG " + what + ": " + l); };
+// Every entry the tracker holds now.
+const entries = (what) => {
+  const a = STORE.applications || [];
+  lines.push("FIELD " + what + ": entries = " + a.length);
+  a.forEach((e, i) => lines.push("FIELD " + what + ": #" + (i + 1) + " = " + [e.company, e.role, e.portal, e.url, e.status, "submitted date " + (e.submittedAt ? "set" : "none"), e.lastFilledAt > e.filledAt ? "filled again later" : "filled once"].join(" | ")));
+};
+const at = (url) => (window.AAF_TEST_URL = url);
+const fill = async (what) => { for (const i of document.querySelectorAll("form input[type=text], .ff input[type=text]")) i.value = ""; const r = await window.__runFill(); if (r && r.error) lines.push("ERR " + r.error); await sleep(50); flush(what); entries(what); };
+const click = async (el, what, ms = 5000) => { el.click(); await sleep(ms); flush(what); entries(what); };
+const toast = () => document.getElementById("aaf-done-toast")?.shadowRoot;
+const done = () => (document.getElementById("out").textContent = "@@BEGIN\n" + [...lines, ...window.__errors.map((e) => "ERR " + e)].join("\n") + "\n@@END");
+setTimeout(async () => {
+  window.AAF_TEST_TRUSTED_EVENTS = true; // fixtures can't make trusted events
+  try {
+    const job = "https://jobs.ashbyhq.com/kestrel-labs/0a1b2c3d-1111-4222-8333-444455556666";
+    at(job + "/application?utm_source=abc&src=LinkedIn");
+    await fill("first fill");
+    at(job + "/application");
+    await fill("refill");
+    const submit = document.getElementById("submit");
+    await click(submit, "submit clicked", 100);
+    document.getElementById("msg").innerHTML = '<div role="alert"><h2>Your form needs corrections</h2><p>Your application could not be submitted. Missing entry for required field: Name</p></div>';
+    await sleep(6000); flush("submit rejected"); entries("submit rejected");
+    submit.click(); // tried again
+    await sleep(500);
+    document.getElementById("page").innerHTML = "<h2>Success</h2><p>Your application was successfully submitted. We'll contact you if there are next steps.</p>";
+    await sleep(4000); flush("confirmation"); entries("confirmation");
+  } catch (e) { window.__errors.push("run: " + e.stack); }
+  done();
+}, 500);
+</script>
+</body>
+</html>

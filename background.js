@@ -119,6 +119,18 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
       .catch((e) => sendResponse({ error: String(e?.message || e) }));
     return true;
   }
+  // The application tracker (chrome.storage.local only): a fill adds the job or updates its last-filled date; "Mark
+  // submitted" and a confirmation page after your submit click mark an existing entry.
+  if (msg?.type === "TRACK_FILL" || msg?.type === "TRACK_SUBMIT") {
+    const T = globalThis.AAF_TRACK;
+    T.change((s) => (msg.type === "TRACK_FILL" ? T.recordFill(s.list, msg.entry) : T.markSubmitted(s.list, msg.key)))
+      .then((r) => {
+        if (r?.entry && (r.added || r.changed)) console.info(`[autofill] tracker: ${r.added ? "added" : "submitted"} ${T.label(r.entry)}`);
+        sendResponse(r || {}); // {} = no such entry
+      })
+      .catch((e) => sendResponse({ error: e.message }));
+    return true;
+  }
   if (msg?.type === "PURGE_LEARNED") {
     purgeLearned().then(() => sendResponse({ ok: true }));
     return true;
@@ -244,6 +256,8 @@ async function fillTabInner(tabId) {
 // / Alt+Shift+F covers the company site). Nothing else is ever injected into the top page. Neither
 // possible: the frame shows the toast itself, in its visible part (`shown: false`).
 importScripts("shared/donetoast.js");
+// The application tracker's rules and storage (chrome.storage.local `applications`; shared/trackrules.js).
+importScripts("shared/trackrules.js");
 const lastFillFrame = new Map(); // tabId -> the frame that filled ("need you" scrolls it)
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   if (msg?.type === "FILL_DONE" && sender.tab) {

@@ -503,6 +503,14 @@
     return { location: locs.join("; "), description: desc.slice(0, 12000) };
   }
 
+  // The job's title (and company) as the page shows it, for the application tracker (shared/tracker.js).
+  const jobMeta = () => {
+    const form = formRoot();
+    const heads = [...document.querySelectorAll('[data-ui="job-title"], h1, h2')].filter((h) => !form?.contains(h) && visible(h));
+    const h = heads.find((x) => x.getAttribute("data-ui") === "job-title") || heads.filter((x) => !form || x.compareDocumentPosition(form) & Node.DOCUMENT_POSITION_FOLLOWING).pop();
+    return { role: h ? text(h) : "" };
+  };
+
   const A = AAF.makeFormAdapter({
     name: "workable",
     detect: () => location.hostname === "apply.workable.com",
@@ -524,6 +532,7 @@
     afterUpload,
     keepPrefilled: true,
     jobInfo,
+    jobMeta,
   });
   const fillSections = A.fillSections;
   A.fillSections = async (p, stats) => {

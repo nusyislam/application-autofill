@@ -148,6 +148,8 @@
   addEventListener("resize", barH);
 
   // ---- a hash in the URL at load: once the page has its content (load() fills the cards, which moves sections).
+  // Chrome's own scroll restoration after a reload can come later than this and undo it, so it is off when there is a hash.
+  if (location.hash.length > 1) history.scrollRestoration = "manual";
   const landing = () => location.hash.length > 1 && go(decodeURIComponent(location.hash.slice(1)), { push: false, smooth: false });
   Promise.resolve(typeof optionsReady !== "undefined" ? optionsReady : null).catch(() => {}).then(() => requestAnimationFrame(() => (landing() || recompute())));
 

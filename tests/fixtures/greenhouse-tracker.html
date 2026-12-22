@@ -1,0 +1,94 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Job Application for Data Engineer at Brambleton</title>
+<!-- Application tracker on Greenhouse (fake data, fictional Brambleton): the board page, tracking params, the embedded form and a refill are one entry; the toast's Mark submitted button; the portal's own confirmation address; a job whose title isn't on the page. -->
+<script>
+window.__logs = [];
+window.__errors = [];
+const origLog = console.log;
+console.log = (...a) => {
+  if (a[0] === "[autofill]") window.__logs.push(a.slice(1).map((x) => (typeof x === "string" ? x : JSON.stringify(x))).join(" "));
+  origLog(...a);
+};
+window.addEventListener("error", (e) => window.__errors.push("error: " + e.message + " @ " + (e.filename || "").split("/").pop() + ":" + e.lineno));
+window.addEventListener("unhandledrejection", (e) => window.__errors.push("rejection: " + (e.reason && e.reason.stack || e.reason)));
+const STORE = {
+  profile: { firstName: "Test", lastName: "Applicant", email: "test@example.com", answers: { workAuth: "Yes" }, eeo: {}, api: {} },
+  settings: { useAI: false, learn: true, drafts: false },
+  learned: [],
+};
+let onMsg = null;
+window.chrome = {
+  storage: {
+    local: {
+      get: async (keys) => {
+        const ks = typeof keys === "string" ? [keys] : Array.isArray(keys) ? keys : Object.keys(keys || {});
+        const out = {};
+        for (const k of ks) if (STORE[k] !== undefined) out[k] = JSON.parse(JSON.stringify(STORE[k]));
+        return out;
+      },
+      set: async (o) => void Object.assign(STORE, JSON.parse(JSON.stringify(o))),
+    },
+    onChanged: { addListener: () => {} },
+  },
+  runtime: { id: "test-extension", onMessage: { addListener: (fn) => (onMsg = fn) }, sendMessage: async (m) => (/^TRACK_/.test(m.type) ? undefined : {}) }, // no worker yet: no reply
+};
+window.__runFill = () => new Promise((res) => onMsg({ type: "FILL" }, {}, res));
+</script>
+</head>
+<body>
+
+<form id="application-form">
+  <div class="field-wrapper"><label for="first_name">First Name</label><input id="first_name" type="text"></div>
+  <div class="field-wrapper"><label for="last_name">Last Name</label><input id="last_name" type="text"></div>
+  <button type="submit" id="submit">Submit application</button>
+</form>
+<script>document.getElementById("application-form").addEventListener("submit", (e) => e.preventDefault());</script>
+<pre id="out"></pre>
+<!--SCRIPTS-->
+<!--BACKGROUND-->
+<script>
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const lines = [];
+const flush = (what) => { for (const l of window.__logs.splice(0)) if (/tracker/.test(l)) lines.push("LOG " + what + ": " + l); };
+// Every entry the tracker holds now.
+const entries = (what) => {
+  const a = STORE.applications || [];
+  lines.push("FIELD " + what + ": entries = " + a.length);
+  a.forEach((e, i) => lines.push("FIELD " + what + ": #" + (i + 1) + " = " + [e.company, e.role, e.portal, e.url, e.status, "submitted date " + (e.submittedAt ? "set" : "none"), e.lastFilledAt > e.filledAt ? "filled again later" : "filled once"].join(" | ")));
+};
+const at = (url) => (window.AAF_TEST_URL = url);
+const fill = async (what) => { for (const i of document.querySelectorAll("form input[type=text], .ff input[type=text]")) i.value = ""; const r = await window.__runFill(); if (r && r.error) lines.push("ERR " + r.error); await sleep(50); flush(what); entries(what); };
+const click = async (el, what, ms = 5000) => { el.click(); await sleep(ms); flush(what); entries(what); };
+const toast = () => document.getElementById("aaf-done-toast")?.shadowRoot;
+const done = () => (document.getElementById("out").textContent = "@@BEGIN\n" + [...lines, ...window.__errors.map((e) => "ERR " + e)].join("\n") + "\n@@END");
+setTimeout(async () => {
+  window.AAF_TEST_TRUSTED_EVENTS = true; // fixtures can't make trusted events
+  try {
+    at("https://job-boards.greenhouse.io/brambleton/jobs/4100001?gh_src=abc123&utm_source=LinkedIn");
+    await fill("first fill");
+    at("https://boards.greenhouse.io/embed/job_app?for=brambleton&token=4100001&source=x");
+    await fill("embedded form");
+    at("https://job-boards.greenhouse.io/brambleton/jobs/4100001?ref=newsletter#app");
+    await fill("refill");
+    const b = toast()?.querySelector("button.track");
+    lines.push("FIELD toast button = " + (b ? b.textContent : "(none)"));
+    if (b) { b.click(); await sleep(300); lines.push("FIELD toast button after the click = " + b.textContent); }
+    flush("Mark submitted"); entries("Mark submitted");
+    await fill("fill after submitting");
+    lines.push("FIELD toast button once submitted = " + (toast()?.querySelector("button.track") ? "shown" : "(none)"));
+    document.title = "Careers";
+    at("https://boards.greenhouse.io/embed/job_app?for=brambleton&token=4100002");
+    await fill("no title on the page");
+    const submit = document.getElementById("submit");
+    await click(submit, "submit rejected");
+    at("https://boards.greenhouse.io/brambleton/jobs/4100002/confirmation");
+    await sleep(3000); flush("confirmation address"); entries("confirmation address");
+  } catch (e) { window.__errors.push("run: " + e.stack); }
+  done();
+}, 500);
+</script>
+</body>
+</html>

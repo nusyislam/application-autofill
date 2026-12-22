@@ -3058,6 +3058,7 @@
     return {
       rootInfo,
       jobInfo: cfg.jobInfo,
+      jobMeta: cfg.jobMeta, // { role, company } from the job header, for the application tracker (shared/tracker.js)
       name: cfg.name,
       detect: cfg.detect,
       discoverFields: () => discover(),

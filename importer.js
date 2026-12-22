@@ -5,6 +5,8 @@
 //   - Materials: resume text, LinkedIn text, extra notes, projects to highlight.
 //   - Settings: the toggles, the threshold, the model names (never the API key).
 //   - Learned answers: approved / pending / recently deleted.
+//   - Applications: the tracker's table (shared/trackrules.js: the same job = the same normalized address). New ones are
+//     added, yours win (the backup only fills your blanks), never one in your Recently deleted.
 // Profile fields and materials: "Only fill empty fields" (default; a value equal to the built-in default counts as
 // empty) or "Replace" (the backup's values win; the dialog says how many of your values that changes). Jobs / schools /
 // languages: a backup card that doesn't match one of yours (company + title / school / language) is added; a matching
@@ -107,6 +109,29 @@
     return { add, skipped, delAdd };
   }
 
+  // The backup's applications against yours (`list`, `deleted`): what to add, the merged ones, the rest.
+  function planApps(list, deleted) {
+    const at = new Map(list.map((x, i) => [AAF_TRACK.keyOf(x), i]));
+    const gone = new Set(deleted.map(AAF_TRACK.keyOf));
+    const out = { list: [...list], add: 0, updated: 0, dup: 0, deleted: 0 };
+    for (const x of appsIn()) {
+      const k = AAF_TRACK.keyOf(x);
+      if (at.has(k)) {
+        const i = at.get(k);
+        const m = AAF_TRACK.mergeEntry(out.list[i], x);
+        if (AAF_TRACK.same(m, out.list[i])) out.dup++;
+        else out.updated++;
+        out.list[i] = m;
+      } else if (gone.has(k)) out.deleted++;
+      else {
+        at.set(k, out.list.push(x) - 1);
+        out.add++;
+      }
+    }
+    return out;
+  }
+  const appsIn = () => (Array.isArray(backup.applications) ? backup.applications : []).map((x) => AAF_TRACK.clean(x)).filter(Boolean);
+
   // ---- the dialog
   function preview() {
     const p = backup.profile || {};
@@ -132,7 +157,9 @@
     const L = Array.isArray(backup.learned) ? backup.learned : [];
     const D = Array.isArray(backup.learnedDeleted) ? backup.learnedDeleted : [];
     $d("#impLearnedCount").textContent = `${L.filter((x) => !x.pending).length} approved, ${L.filter((x) => x.pending).length} pending, ${D.length} recently deleted`;
-    for (const [id, ok] of [["#impProfile", contact + cards("experiences") + cards("education") + cards("languages") + count("answers") + count("eeo") > 0 || has(p.skills)], ["#impMaterials", mats.length > 0], ["#impSettings", sets > 0], ["#impLearned", L.length + D.length > 0]]) {
+    const apps = appsIn().length;
+    $d("#impAppsCount").textContent = apps ? String(apps) : "none";
+    for (const [id, ok] of [["#impApps", apps > 0], ["#impProfile", contact + cards("experiences") + cards("education") + cards("languages") + count("answers") + count("eeo") > 0 || has(p.skills)], ["#impMaterials", mats.length > 0], ["#impSettings", sets > 0], ["#impLearned", L.length + D.length > 0]]) {
       $d(id).checked = ok;
       $d(id).disabled = !ok;
     }
@@ -153,7 +180,7 @@
   }
 
   async function open(data) {
-    if (!data || typeof data !== "object" || Array.isArray(data) || !(data.profile || data.settings || data.learned || data.learnedDeleted)) {
+    if (!data || typeof data !== "object" || Array.isArray(data) || !(data.profile || data.settings || data.learned || data.learnedDeleted || data.applications)) {
       $("#importStatus").textContent = "That file isn't a backup from this extension.";
       return;
     }
@@ -226,6 +253,19 @@
     // The API key stays yours, whatever the file holds.
     prof.api = { ...(prof.api || {}), key: current.profile.api?.key || "" };
     await chrome.storage.local.set(out);
+    if ($d("#impApps").checked) {
+      await globalThis.AAF_APPS?.saveNotes();
+      const plan = await AAF_TRACK.change((s) => {
+        const p = planApps(s.list, s.deleted);
+        s.list = p.list;
+        return p;
+      });
+      await globalThis.AAF_APPS?.load();
+      sum.apps = plan.add;
+      sum.appsUpdated = plan.updated;
+      sum.dups += plan.dup;
+      sum.deleted += plan.deleted;
+    }
     return sum;
   }
   function summaryOf(s) {
@@ -235,6 +275,8 @@
     for (const [list, k] of Object.entries(s.added)) if (k) parts.push(`added ${k} ${CARDS[list].what[k === 1 ? 0 : 1]}`);
     if (s.cardFields) parts.push(`updated ${s.cardFields} field${s.cardFields === 1 ? "" : "s"} in matching cards`);
     if (s.learned) parts.push(`added ${s.learned} learned answer${s.learned === 1 ? "" : "s"}`);
+    if (s.apps) parts.push(`added ${s.apps} application${s.apps === 1 ? "" : "s"}`);
+    if (s.appsUpdated) parts.push(`updated ${s.appsUpdated} application${s.appsUpdated === 1 ? "" : "s"}`);
     if (s.dups) parts.push(`skipped ${s.dups} duplicate${s.dups === 1 ? "" : "s"}`);
     if (s.deleted) parts.push(`skipped ${s.deleted} in your Recently deleted`);
     if (s.blocked) parts.push(`skipped ${s.blocked} that are never learned`);

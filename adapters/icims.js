@@ -420,6 +420,9 @@
     return { location, description: description.slice(0, 12000) };
   }
 
+  // The job's title (and company) as the page shows it, for the application tracker (shared/tracker.js).
+  const jobMeta = () => ({ role: document.querySelector("h1.iCIMS_Header, .iCIMS_Header h1, .iCIMS_JobHeader h1")?.innerText });
+
   const A = AAF.makeFormAdapter({
     name: "icims",
     detect: () => IS_ICIMS(location.hostname),
@@ -446,6 +449,7 @@
     keepPrefilled: true,
     plainLocationFallback: true,
     jobInfo,
+    jobMeta,
   });
   // Learning only on real application steps (not the account step).
   A.isApplicationFlow = () => hasOwnForm() && !accountStep();

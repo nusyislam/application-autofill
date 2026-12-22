@@ -35,9 +35,11 @@ fake-data pages in `src/` by `tools/screenshots.ps1`. The package is `dist/appli
 >
 > Every field it touches is outlined for review: blue means double-check it, yellow means it needs you, and red marks a question about using AI on the application, which you answer yourself. The extension never clicks Submit, Next or Save.
 >
+> Keep track of your applications: each job you fill is listed in Options with its company, role, link, dates and status. It is marked submitted when the page confirms it or when you say so. Search, filter, add notes, and export or import a CSV. The list stays in your browser and is never sent anywhere.
+>
 > Some questions are never answered by AI: legal attestations, EEO and demographic questions (only your Options answers fill them), compensation, start dates, relationships and conflicts of interest, accommodation requests, and AI-usage disclosures.
 >
-> Privacy: your profile, key, resume and learned answers stay in your browser's local storage. The only data that leaves your device goes to the Anthropic API, with your key, when you turn Claude on. No analytics, no tracking, no server of ours.
+> Privacy: your profile, key, resume, learned answers and applications list stay in your browser's local storage. The only data that leaves your device goes to the Anthropic API, with your key, when you turn Claude on. No analytics, no tracking, no server of ours.
 >
 > Not affiliated with any job portal or with Anthropic. Always review before you submit.
 
@@ -57,13 +59,13 @@ fake-data pages in `src/` by `tools/screenshots.ps1`. The package is `dist/appli
 
 **Single purpose description**:
 
-> Fills job application forms on supported job portals (Workday, Greenhouse, Ashby, Lever, Gem, iCIMS, Rippling, Workable, YC Work at a Startup) from a profile the user maintains in the extension's Options page, and outlines every field it filled for the user to review before they submit.
+> Fills job application forms on supported job portals (Workday, Greenhouse, Ashby, Lever, Gem, iCIMS, Rippling, Workable, YC Work at a Startup) from a profile the user maintains in the extension's Options page, and outlines every field it filled for the user to review before they submit. It keeps a local list of the applications the user filled, with their status, so the user can follow them up.
 
 **Permission justifications**:
 
 | Permission | Justification |
 | --- | --- |
-| `storage` | Keeps the user's profile, settings, resume file, learned answers and small caches in `chrome.storage.local` on the device. There is no server. |
+| `storage` | Keeps the user's profile, settings, resume file, learned answers, the list of applications they filled (company, role, job URL, portal, dates, status, notes) and small caches in `chrome.storage.local` on the device. There is no server. |
 | `unlimitedStorage` | The resume file is stored as a data URL (a PDF or Word file of several MB), next to pasted resume and LinkedIn text; together they can exceed the default `chrome.storage.local` quota. |
 | `activeTab` | Filling from the toolbar popup or the keyboard shortcut (Alt+Shift+F) on a form embedded in a company's own careers site: the form is an iframe from a supported portal, but the top page is the company's site, which the extension has no host permission for. activeTab lets it inject only the small "Done" summary and the progress panel into that top frame, on the user's gesture. |
 | `scripting` | Two uses: injecting the extension's own content scripts into a supported portal tab that was already open when the extension was installed or updated (so the user does not have to reload), and injecting the "Done" summary / progress panel function into the top frame of an embedded form (see activeTab). Only files packaged in the extension are injected; never remote code. |
@@ -81,8 +83,8 @@ fake-data pages in `src/` by `tools/screenshots.ps1`. The package is `dist/appli
 - [ ] Financial and payment information (compensation questions are never filled or sent)
 - [ ] Personal communications
 - [ ] Location (the home address is part of the profile above; the extension reads no device location)
-- [ ] Web history
-- [ ] User activity (the extension records which fields it filled, in the tab's session storage, to avoid overwriting the user's edits; nothing leaves the device)
+- [x] **Web history** (new with the application tracker): the address of each job page the user fills, with the role, company and dates, listed under Applications in Options. Stored locally and never transmitted. No other page the user visits is recorded. Ticked because Google's user data FAQ counts URLs as web browsing activity and asks for disclosure even when data is only stored locally.
+- [ ] User activity (the extension records which fields it filled, in the tab's session storage, to avoid overwriting the user's edits, and that the user clicked the form's submit button, to mark the application submitted once the page confirms it; nothing leaves the device)
 
 **Certifications** (all three):
 - [x] I do not sell or transfer user data to third parties, outside of the approved use cases.

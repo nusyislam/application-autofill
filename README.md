@@ -29,6 +29,9 @@ There is no build step: after pulling changes, click the reload icon on the exte
 ## Use
 On an application page, click the floating **Autofill page** button, the toolbar popup's **Fill this page**, or press **Alt+Shift+F** (change it at `chrome://extensions/shortcuts`). For a form embedded in a company's site there is no floating button: use the popup or the shortcut. The toolbar badge shows progress, then the number of fields that need you. A **Stop** button appears while it runs.
 
+## Application tracker
+The first fill of a job adds it to **Applications** in Options: company, role, link, portal, dates and a status (filled, submitted, interviewing, rejected, offer). Filling it again only updates the last-filled date. It becomes *submitted* when the page confirms your submission, when you press **Mark submitted** in the Done message, or when you change it yourself; a click on Submit alone never counts. You can sort, search, filter, add notes, delete with undo, and export or import CSV; the list is part of the JSON backup too. It stays in your browser: nothing in it is sent to Claude or anywhere else.
+
 ## How it decides
 1. **Profile and rules first.** Contact fields, education, work history, and a long list of fixed-answer rules (work authorization, sponsorship, age, relocation and office attendance from the job's location, clearance, how you heard, graduation dates, ...) answer from your Options. A rule that matches either answers or leaves the field yellow and says why in the console; it never hands the question on silently.
 2. **Learned answers.** When you answer a yellow question yourself, in any kind of field (text, dropdown, radio, checkbox group, search prompt), it's saved (pending your review in Options) and reused for the same question later; a checkbox group is saved once, with every box you ticked. On Greenhouse, Lever, Ashby, Gem, iCIMS, Rippling and Workable the answers you gave are also saved when you submit; a draft you rewrote is kept for that company only.
@@ -46,7 +49,7 @@ Models are set in Options.
 - **Learned answers are scoped and reviewed.** Answers that name a company are reused only for that company; new answers wait in Options "Pending review" until you approve them; whole categories (pay, availability, EEO, attestations, AI-usage disclosures, ...) are never learned.
 
 ## Privacy
-Your profile, resume file, settings and learned answers stay in the browser's extension storage (`chrome.storage.local`) on your machine. The only data that leaves it goes to the Anthropic API, with your key, when Claude is used: the text of the questions (and their options) being asked, the job description, and the materials you chose to provide for drafts (profile summary, resume text, LinkedIn text, notes). Nothing is sent anywhere else, and there is no telemetry.
+Your profile, resume file, settings, learned answers and applications list stay in the browser's extension storage (`chrome.storage.local`) on your machine. The only data that leaves it goes to the Anthropic API, with your key, when Claude is used: the text of the questions (and their options) being asked, the job description, and the materials you chose to provide for drafts (profile summary, resume text, LinkedIn text, notes). Nothing is sent anywhere else, and there is no telemetry.
 
 ## Running the tests
 The tests are fake portal pages (`tests/fixtures/`, fake data only) filled in headless Microsoft Edge, with a before / after comparison against the last commit and a corpus of expected answers (`tests/expected.txt`). On Windows:

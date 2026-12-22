@@ -174,6 +174,9 @@
     return { title, location: loc, description: description.slice(0, 12000) };
   }
 
+  // The job's title (and company) as the page shows it, for the application tracker (shared/tracker.js).
+  const jobMeta = () => ({ role: text(document.querySelector("h1")).replace(/^application:\s*/i, "") });
+
   AAF.adapters.rippling = AAF.makeFormAdapter({
     name: "rippling",
     detect: () => /(^|\.)rippling\.com$/.test(location.hostname) && /\/jobs\//.test(location.pathname),
@@ -193,5 +196,6 @@
     keepPrefilled: true,
     plainLocationFallback: true,
     jobInfo,
+    jobMeta,
   });
 })();

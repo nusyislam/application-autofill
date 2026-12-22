@@ -46,7 +46,22 @@
   const DELETED = [{ q: "Favorite color?", a: "Blue", type: "text", at: 1, deletedAt: Date.now(), reason: "deleted by you" }];
   const RESUME = { name: "fake-resume.pdf", type: "application/pdf", dataUrl: "data:application/pdf;base64,JVBERi0=" };
   const full = () => ({ profile: structuredClone(FILLED), settings: { useAI: true }, learned: structuredClone(LEARNED), learnedDeleted: structuredClone(DELETED), resumeFile: RESUME, onboarding: { finished: true, how: "done" } });
+  // The application tracker's table (fake data, fictional companies).
+  const app = (company, role, portal, url, filled, status = "filled", submitted = "", notes = "", last = filled) => ({ company, role, portal, url, filledAt: `${filled}T15:00:00.000Z`, lastFilledAt: `${last}T15:00:00.000Z`, submittedAt: submitted && `${submitted}T16:00:00.000Z`, status, notes });
+  const APPS = [
+    app("Kestrel Labs", "Machine Learning Engineer, New Grad", "Ashby", "https://jobs.ashbyhq.com/kestrel-labs/0a1b2c3d-1111-4222-8333-444455556666", "2026-12-02", "interviewing", "2026-12-02", "Phone screen Tuesday; ask about the team"),
+    app("Thornfield", "Data Engineer", "Workday", "https://thornfield.wd5.myworkdayjobs.com/en-US/Careers/job/New-York-NY/Data-Engineer_R-1001", "2026-12-10", "submitted", "2026-12-11", "", "2026-12-11"),
+    app("Brambleton", "Backend Engineer", "Greenhouse", "https://job-boards.greenhouse.io/brambleton/jobs/4100001", "2026-12-14"),
+    app("Steadfast", "", "iCIMS", "https://careers-steadfast.icims.com/jobs/2001/job", "2026-11-20", "rejected", "2026-11-21"),
+    app("Fernhollow", "Platform Engineer", "Workable", "https://apply.workable.com/fernhollow/j/AB12CD34EF/", "2026-12-16", "offer", "2026-12-16", "Reply by Friday"),
+  ];
+  const withApps = () => ({ ...full(), applications: structuredClone(APPS) });
   const SEEDS = {
+    apps: withApps(),
+    "apps-csv": withApps(),
+    "apps-backup": withApps(),
+    "apps-empty": full(),
+    "apps-view": withApps(),
     empty: {},
     filled: { profile: structuredClone(FILLED), resumeFile: RESUME },
     // Only the API settings saved (what Clear leaves): still an empty profile.
@@ -127,6 +142,10 @@
       certifications: ["Fake Cloud Practitioner", "Machine Learning Foundations"],
     },
   };
+  // Headless virtual time runs on while a real lock is being granted, so only the real-time scenario uses navigator.locks
+  // (the tracker then falls back to its own queue).
+  if (scenario !== "apps-view") Object.defineProperty(navigator, "locks", { value: undefined });
+  const changeListeners = [];
   window.__messages = JSON.parse(sessionStorage.getItem("__aafMessages") || "[]");
   const sendMessage = async (msg) => {
     window.__messages.push({ type: msg?.type, resumeChars: (msg?.resumeText || "").length, linkedinChars: (msg?.linkedinText || "").length, resumeHasContoso: /Contoso/.test(msg?.resumeText || ""), linkedinHasNorthwind: /Northwind/.test(msg?.linkedinText || "") });
@@ -139,9 +158,15 @@
     storage: {
       local: {
         get: async (keys) => pick(keys),
-        set: async (obj) => void (Object.assign(store, structuredClone(obj)), persist()),
+        set: async (obj) => {
+          Object.assign(store, structuredClone(obj));
+          persist();
+          const c = Object.fromEntries(Object.keys(obj).map((k) => [k, { newValue: structuredClone(obj[k]) }]));
+          setTimeout(() => changeListeners.forEach((fn) => fn(c, "local")), 0);
+        },
         remove: async (keys) => void ([].concat(keys).forEach((k) => delete store[k]), persist()),
       },
+      onChanged: { addListener: (fn) => changeListeners.push(fn) },
     },
   };
   window.__downloads = [];

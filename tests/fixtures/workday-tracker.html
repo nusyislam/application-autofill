@@ -1,0 +1,101 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Careers</title>
+<!-- Application tracker on Workday (fake data, fictional Thornfield): four steps of one application, each with another address, and a refill are one entry; a second job is another. Submitted only once the page says so: not on the click, not for a list of other jobs' statuses. -->
+<script>
+window.__logs = [];
+window.__errors = [];
+const origLog = console.log;
+console.log = (...a) => {
+  if (a[0] === "[autofill]") window.__logs.push(a.slice(1).map((x) => (typeof x === "string" ? x : JSON.stringify(x))).join(" "));
+  origLog(...a);
+};
+window.addEventListener("error", (e) => window.__errors.push("error: " + e.message + " @ " + (e.filename || "").split("/").pop() + ":" + e.lineno));
+window.addEventListener("unhandledrejection", (e) => window.__errors.push("rejection: " + (e.reason && e.reason.stack || e.reason)));
+const STORE = {
+  profile: { firstName: "Test", lastName: "Applicant", email: "test@example.com", answers: { workAuth: "Yes" }, eeo: {}, api: {} },
+  settings: { useAI: false, learn: true, drafts: false },
+  learned: [],
+};
+let onMsg = null;
+window.chrome = {
+  storage: {
+    local: {
+      get: async (keys) => {
+        const ks = typeof keys === "string" ? [keys] : Array.isArray(keys) ? keys : Object.keys(keys || {});
+        const out = {};
+        for (const k of ks) if (STORE[k] !== undefined) out[k] = JSON.parse(JSON.stringify(STORE[k]));
+        return out;
+      },
+      set: async (o) => void Object.assign(STORE, JSON.parse(JSON.stringify(o))),
+    },
+    onChanged: { addListener: () => {} },
+  },
+  runtime: { id: "test-extension", onMessage: { addListener: (fn) => (onMsg = fn) }, sendMessage: async (m) => (/^TRACK_/.test(m.type) ? undefined : {}) }, // no worker yet: no reply
+};
+window.__runFill = () => new Promise((res) => onMsg({ type: "FILL" }, {}, res));
+</script>
+</head>
+<body>
+
+<h2 id="step">My Information</h2>
+<div data-automation-id="progressBar"><span data-automation-id="progressBarActiveStep" id="active">My Information</span></div>
+<div class="ff" data-automation-id="formField-legalName--firstName"><label for="fn">First Name<abbr>*</abbr></label><input id="fn" type="text"></div>
+<div class="ff" data-automation-id="formField-legalName--lastName"><label for="ln">Last Name<abbr>*</abbr></label><input id="ln" type="text"></div>
+<div id="extra"></div>
+<button type="button" data-automation-id="pageFooterNextButton" id="next">Save and Continue</button>
+<pre id="out"></pre>
+<!--SCRIPTS-->
+<!--BACKGROUND-->
+<script>
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const lines = [];
+const flush = (what) => { for (const l of window.__logs.splice(0)) if (/tracker/.test(l)) lines.push("LOG " + what + ": " + l); };
+// Every entry the tracker holds now.
+const entries = (what) => {
+  const a = STORE.applications || [];
+  lines.push("FIELD " + what + ": entries = " + a.length);
+  a.forEach((e, i) => lines.push("FIELD " + what + ": #" + (i + 1) + " = " + [e.company, e.role, e.portal, e.url, e.status, "submitted date " + (e.submittedAt ? "set" : "none"), e.lastFilledAt > e.filledAt ? "filled again later" : "filled once"].join(" | ")));
+};
+const at = (url) => (window.AAF_TEST_URL = url);
+const fill = async (what) => { for (const i of document.querySelectorAll("form input[type=text], .ff input[type=text]")) i.value = ""; const r = await window.__runFill(); if (r && r.error) lines.push("ERR " + r.error); await sleep(50); flush(what); entries(what); };
+const click = async (el, what, ms = 5000) => { el.click(); await sleep(ms); flush(what); entries(what); };
+const toast = () => document.getElementById("aaf-done-toast")?.shadowRoot;
+const done = () => (document.getElementById("out").textContent = "@@BEGIN\n" + [...lines, ...window.__errors.map((e) => "ERR " + e)].join("\n") + "\n@@END");
+setTimeout(async () => {
+  window.AAF_TEST_TRUSTED_EVENTS = true; // fixtures can't make trusted events
+  try {
+    const job = "/Careers/job/New-York-NY/Data-Engineer--New-Grad_R-1001";
+    const host = "https://thornfield.wd5.myworkdayjobs.com";
+    const step = (name, url) => { at(url); document.getElementById("step").textContent = document.getElementById("active").textContent = name; };
+    step("My Information", host + "/en-US" + job + "/apply/applyManually?source=LinkedIn&utm_campaign=x");
+    await fill("step 1");
+    step("My Experience", host + job + "/apply/applyManually");
+    await fill("step 2");
+    step("Application Questions", host + "/en-US" + job + "/apply/useMyLastApplication?src=JB-1");
+    await fill("step 3");
+    step("Self Identify", host + "/en-US/Careers/selfIdentify"); // no job id in the address: this tab's job
+    await fill("step 4");
+    await fill("refill");
+    const next = document.getElementById("next");
+    await click(next, "Save and Continue");
+    step("Review", host + "/en-US" + job + "/apply/applyManually");
+    next.textContent = "Submit";
+    await click(next, "Submit clicked");
+    document.getElementById("extra").innerHTML = "<table><tr><td>Other job</td><td>Application Submitted</td></tr></table>";
+    await sleep(4000); flush("other jobs listed"); entries("other jobs listed");
+    document.getElementById("extra").innerHTML = '<div role="dialog"><h2>Application Submitted</h2><p>We will be in touch.</p></div>';
+    at(host + "/en-US/Careers/userHome");
+    await sleep(4000); flush("confirmation"); entries("confirmation");
+    step("My Information", host + "/en-US/Careers/job/New-York-NY/Platform-Engineer_R-1002/apply/applyManually");
+    await fill("another job");
+    step("My Information", host + "/en-US" + job + "/apply/applyManually");
+    await fill("first job again");
+  } catch (e) { window.__errors.push("run: " + e.stack); }
+  done();
+}, 500);
+</script>
+</body>
+</html>

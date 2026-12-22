@@ -51,6 +51,12 @@
     return got;
   }
 
+  // The job's title (and company) as the page shows it, for the application tracker (shared/tracker.js).
+  const jobMeta = () => ({
+    role: [...document.querySelectorAll(".job__title h1, h1.app-title, #header h1, h1")].find(outsideForm)?.innerText,
+    company: ([...document.querySelectorAll(".company-name")].find(outsideForm)?.innerText || "").replace(/^\s*at\s+/i, ""),
+  });
+
   AAF.adapters.greenhouse = AAF.makeFormAdapter({
     name: "greenhouse",
     detect: () => /(^|\.)greenhouse\.io$/.test(location.hostname),
@@ -59,6 +65,7 @@
     isEduField,
     fileBoxSel: ".file-upload, .field, .field-wrapper, fieldset",
     jobInfo,
+    jobMeta,
     // The Employment entries as repeatable experience blocks (shared/form.js fillBlocks: scored matching by company /
     // title / start date, dates and "Current role" from the matching entry, this section's "Add another" for the rest).
     // Education keeps its own step (fillEducation), so only experience blocks here.

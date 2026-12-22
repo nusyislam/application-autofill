@@ -1270,3 +1270,64 @@ icims-resume-replace :: Resume fill4 = => resume: chosen TestApplicantResume.pdf
 icims-resume-replace :: Resume fill5 = => (chosen earlier; iCIMS uploads it when you continue)
 icims-resume-replace :: Resume fill6 = => neither the file input nor the page shows it
 icims-resume-replace :: Resume fill7 = => no job id in this page's URL
+
+# Application tracker (issue #3): one entry per job whatever the address, a refill only changes the last-filled date, and
+# submitted only from the toast button or a confirmation after the submit click (never the click alone).
+workday-tracker :: step 1: #1 => Thornfield | Data Engineer New Grad | Workday | https://thornfield.wd5.myworkdayjobs.com/en-US/Careers/job/New-York-NY/Data-Engineer--New-Grad_R-1001 | filled | submitted date none | filled once
+workday-tracker :: step 4: entries => = 1
+workday-tracker :: refill: entries => = 1
+workday-tracker :: refill: #1 => Thornfield | Data Engineer New Grad | Workday | https://thornfield.wd5.myworkdayjobs.com/en-US/Careers/job/New-York-NY/Data-Engineer--New-Grad_R-1001 | filled | submitted date none | filled again later
+workday-tracker :: Save and Continue: #1 => filled | submitted date none |
+workday-tracker :: Submit clicked: #1 => filled | submitted date none |
+workday-tracker :: other jobs listed: #1 => filled | submitted date none |
+workday-tracker :: confirmation: #1 => Thornfield | Data Engineer New Grad | Workday | https://thornfield.wd5.myworkdayjobs.com/en-US/Careers/job/New-York-NY/Data-Engineer--New-Grad_R-1001 | submitted | submitted date set |
+workday-tracker :: another job: entries => = 2
+workday-tracker :: another job: #2 => Thornfield | Platform Engineer | Workday
+workday-tracker :: first job again: entries => = 2
+workday-tracker :: first job again: #1 => Thornfield | Data Engineer New Grad | Workday | https://thornfield.wd5.myworkdayjobs.com/en-US/Careers/job/New-York-NY/Data-Engineer--New-Grad_R-1001 | submitted | submitted date set |
+workday-tracker :: !LOG => couldn't save
+workday-tracker :: !LOG => isn't in the tracker
+workday-tracker :: !LOG => tracker: failed
+greenhouse-tracker :: first fill: #1 => Brambleton | Data Engineer | Greenhouse | https://job-boards.greenhouse.io/brambleton/jobs/4100001 | filled | submitted date none | filled once
+greenhouse-tracker :: embedded form: entries => = 1
+greenhouse-tracker :: refill: entries => = 1
+greenhouse-tracker :: refill: #1 => Brambleton | Data Engineer | Greenhouse | https://job-boards.greenhouse.io/brambleton/jobs/4100001 | filled | submitted date none | filled again later
+greenhouse-tracker :: toast button = => Mark submitted
+greenhouse-tracker :: toast button after the click => Marked submitted
+greenhouse-tracker :: Mark submitted: #1 => Brambleton | Data Engineer | Greenhouse | https://job-boards.greenhouse.io/brambleton/jobs/4100001 | submitted | submitted date set |
+greenhouse-tracker :: fill after submitting: #1 => Brambleton | Data Engineer | Greenhouse | https://job-boards.greenhouse.io/brambleton/jobs/4100001 | submitted | submitted date set |
+greenhouse-tracker :: toast button once submitted => (none)
+greenhouse-tracker :: no title on the page: #2 => Brambleton |  | Greenhouse | https://boards.greenhouse.io/brambleton/jobs/4100002 | filled | submitted date none |
+greenhouse-tracker :: submit rejected: #2 => Brambleton |  | Greenhouse | https://boards.greenhouse.io/brambleton/jobs/4100002 | filled | submitted date none |
+greenhouse-tracker :: confirmation address: #2 => Brambleton |  | Greenhouse | https://boards.greenhouse.io/brambleton/jobs/4100002 | submitted | submitted date set |
+greenhouse-tracker :: !LOG => couldn't save
+greenhouse-tracker :: !LOG => isn't in the tracker
+greenhouse-tracker :: !LOG => tracker: failed
+ashby-tracker :: first fill: #1 => Kestrel Labs | Machine Learning Engineer | Ashby | https://jobs.ashbyhq.com/kestrel-labs/0a1b2c3d-1111-4222-8333-444455556666 | filled | submitted date none | filled once
+ashby-tracker :: refill: entries => = 1
+ashby-tracker :: submit clicked: #1 => filled | submitted date none |
+ashby-tracker :: submit rejected: #1 => Kestrel Labs | Machine Learning Engineer | Ashby | https://jobs.ashbyhq.com/kestrel-labs/0a1b2c3d-1111-4222-8333-444455556666 | filled | submitted date none |
+ashby-tracker :: confirmation: #1 => Kestrel Labs | Machine Learning Engineer | Ashby | https://jobs.ashbyhq.com/kestrel-labs/0a1b2c3d-1111-4222-8333-444455556666 | submitted | submitted date set |
+ashby-tracker :: confirmation: entries => = 1
+ashby-tracker :: !LOG => couldn't save
+ashby-tracker :: !LOG => isn't in the tracker
+ashby-tracker :: !LOG => tracker: failed
+icims-tracker :: first fill: #1 => Steadfast | Data Analyst | iCIMS | https://careers-steadfast.icims.com/jobs/2001/data-analyst/job | filled | submitted date none | filled once
+icims-tracker :: later step: entries => = 1
+icims-tracker :: refill: entries => = 1
+icims-tracker :: submit clicked: #1 => filled | submitted date none |
+icims-tracker :: the form again: #1 => Steadfast | Data Analyst | iCIMS | https://careers-steadfast.icims.com/jobs/2001/data-analyst/job | filled | submitted date none |
+icims-tracker :: thank-you page: #1 => Steadfast | Data Analyst | iCIMS | https://careers-steadfast.icims.com/jobs/2001/data-analyst/job | submitted | submitted date set |
+icims-tracker :: thank-you page: entries => = 1
+icims-tracker :: !LOG => couldn't save
+icims-tracker :: !LOG => isn't in the tracker
+icims-tracker :: !LOG => tracker: failed
+workable-tracker :: OVERVIEW tab: entries => = 0
+workable-tracker :: APPLICATION tab: #1 => Brambleton | Data Engineer | Workable | https://apply.workable.com/brambleton/j/AB12CD34EF/ | filled | submitted date none | filled once
+workable-tracker :: refill: entries => = 1
+workable-tracker :: submit clicked: #1 => filled | submitted date none |
+workable-tracker :: confirmation: #1 => Brambleton | Data Engineer | Workable | https://apply.workable.com/brambleton/j/AB12CD34EF/ | submitted | submitted date set |
+workable-tracker :: confirmed again: #1 => interviewing | submitted date set
+workable-tracker :: !LOG => couldn't save
+workable-tracker :: !LOG => isn't in the tracker
+workable-tracker :: !LOG => tracker: failed

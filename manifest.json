@@ -60,6 +60,8 @@
         "shared/prefmap.js",
         "shared/learning.js",
         "shared/job.js",
+        "shared/trackrules.js",
+        "shared/tracker.js",
         "adapters/workday.js",
         "shared/main.js"
       ],
@@ -86,6 +88,8 @@
         "shared/prefmap.js",
         "shared/learning.js",
         "shared/job.js",
+        "shared/trackrules.js",
+        "shared/tracker.js",
         "shared/form.js",
         "adapters/greenhouse.js",
         "shared/main.js"
@@ -110,6 +114,8 @@
         "shared/prefmap.js",
         "shared/learning.js",
         "shared/job.js",
+        "shared/trackrules.js",
+        "shared/tracker.js",
         "shared/form.js",
         "adapters/ashby.js",
         "shared/main.js"
@@ -134,6 +140,8 @@
         "shared/prefmap.js",
         "shared/learning.js",
         "shared/job.js",
+        "shared/trackrules.js",
+        "shared/tracker.js",
         "shared/form.js",
         "adapters/rippling.js",
         "shared/main.js"
@@ -157,6 +165,8 @@
         "shared/prefmap.js",
         "shared/learning.js",
         "shared/job.js",
+        "shared/trackrules.js",
+        "shared/tracker.js",
         "shared/form.js",
         "adapters/workable.js",
         "shared/main.js"
@@ -182,6 +192,8 @@
         "shared/prefmap.js",
         "shared/learning.js",
         "shared/job.js",
+        "shared/trackrules.js",
+        "shared/tracker.js",
         "shared/form.js",
         "adapters/lever.js",
         "shared/main.js"
@@ -206,6 +218,8 @@
         "shared/prefmap.js",
         "shared/learning.js",
         "shared/job.js",
+        "shared/trackrules.js",
+        "shared/tracker.js",
         "shared/form.js",
         "adapters/gem.js",
         "shared/main.js"
@@ -230,6 +244,8 @@
         "shared/prefmap.js",
         "shared/learning.js",
         "shared/job.js",
+        "shared/trackrules.js",
+        "shared/tracker.js",
         "shared/form.js",
         "adapters/icims.js",
         "shared/main.js"
@@ -255,6 +271,8 @@
         "shared/prefmap.js",
         "shared/learning.js",
         "shared/job.js",
+        "shared/trackrules.js",
+        "shared/tracker.js",
         "adapters/yc.js",
         "shared/main.js"
       ],

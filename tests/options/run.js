@@ -26,11 +26,11 @@ const only = arg("--only") || "";
 // --dump <pdf under the repo>: print the text pdftext.js extracts from that file (e.g. your own resume saved as
 // tests/options/<name>-raw.pdf, git-ignored), nothing else.
 const dump = arg("--dump");
-const SCENARIOS = dump ? ["dump"] : ["empty", "api-only", "filled", "resume", "skipped", "pdf", "pdf-old", "next", "done", "clear-default", "clear-ticked", "clear-cancel", "clear-export", "reload-setup", "reload-outside", "leave-warns", "prefill-setup", "prefill-nokey", "prefill-existing", "prefill-links", "autofill-outside", "autofill-setup", "import-empty", "import-replace", "import-cancel", "start-date", "travel", "summary", "nav", "nav-narrow"].filter((s) => s.startsWith(only));
+const SCENARIOS = dump ? ["dump"] : ["empty", "api-only", "filled", "resume", "skipped", "pdf", "pdf-old", "next", "done", "clear-default", "clear-ticked", "clear-cancel", "clear-export", "reload-setup", "reload-outside", "leave-warns", "prefill-setup", "prefill-nokey", "prefill-existing", "prefill-links", "autofill-outside", "autofill-setup", "import-empty", "import-replace", "import-cancel", "start-date", "travel", "summary", "apps", "apps-csv", "apps-backup", "apps-empty", "apps-view", "nav", "nav-narrow"].filter((s) => s.startsWith(only));
 // Window sizes for scenarios that depend on the width (the section navigation: a sidebar at 1280 px, a dropdown at 700).
 // These run in real time through the DevTools protocol (runCdp): under --virtual-time-budget headless Edge renders no
 // frames, so a smooth scroll never moves and IntersectionObserver never fires after a scroll.
-const SIZES = { nav: [1280, 900], "nav-narrow": [700, 900] };
+const SIZES = { "apps-view": [1280, 900], nav: [1280, 900], "nav-narrow": [700, 900] };
 const shots = arg("--shots");
 const query = (s) => `s=${encodeURIComponent(s)}` + (s === "dump" ? `&f=${encodeURIComponent(path.relative(repo, path.resolve(dump)).split(path.sep).join("/"))}` : "");
 const edge = [path.join(process.env["ProgramFiles(x86)"] || "", "Microsoft/Edge/Application/msedge.exe"), path.join(process.env.ProgramFiles || "", "Microsoft/Edge/Application/msedge.exe")].find((p) => fs.existsSync(p));
@@ -72,9 +72,9 @@ function runEdge(url, profileDir, size) {
 
 // A sized scenario in real time: Edge with a loopback-only DevTools port (its own throwaway profile), the page loaded
 // through the protocol (Node's built-in WebSocket), the report read when the driver writes it (across the scenario's
-// reloads), then, with --shots, a screenshot in the dark theme scrolled to Fixed answers. Returns the report as
+// reloads), then, with --shots, a screenshot in the dark theme scrolled to Fixed answers (apps-view: Applications). Returns the report as
 // "@@BEGIN ... @@END" text, like --dump-dom.
-async function runCdp(url, profileDir, [w, h], shotFile) {
+async function runCdp(url, profileDir, [w, h], shotFile, shotAt = "secFixed") {
   fs.rmSync(profileDir, { recursive: true, force: true });
   const p = spawn(edge, ["--headless=new", "--disable-gpu", "--no-first-run", "--no-default-browser-check", `--user-data-dir=${profileDir}`, "--remote-debugging-address=127.0.0.1", "--remote-debugging-port=0", `--window-size=${w},${h}`, "about:blank"]);
   p.stderr.on("data", () => {});
@@ -106,7 +106,7 @@ async function runCdp(url, profileDir, [w, h], shotFile) {
     }
     if (shotFile && report) {
       await send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-color-scheme", value: "dark" }] });
-      await evaluate("(async () => { document.getElementById('aaf-report').style.display = 'none'; location.hash = ''; scrollTo(0, 0); AAF_NAV.go('secFixed', { push: false, smooth: false }); document.activeElement?.blur(); await new Promise((r) => setTimeout(r, 500)); })()");
+      await evaluate(`(async () => { document.getElementById('aaf-report').style.display = 'none'; location.hash = ''; scrollTo(0, 0); AAF_NAV.go('${shotAt}', { push: false, smooth: false }); document.activeElement?.blur(); await new Promise((r) => setTimeout(r, 500)); })()`);
       const shot = await send("Page.captureScreenshot", { format: "png" });
       fs.mkdirSync(path.dirname(shotFile), { recursive: true });
       fs.writeFileSync(shotFile, Buffer.from(shot.result.data, "base64"));
@@ -137,9 +137,17 @@ async function runCdp(url, profileDir, [w, h], shotFile) {
   let fail = 0;
   const texts = {}; // the extracted texts (INFO lines) of "pdf" and "pdf-old", compared after the run
   console.log(`Options-page tests (${path.relative(repo, tree) || "working tree"}):`);
+  // The virtual-time scenarios don't depend on each other or on real time: four at a time. The real-time ones after them,
+  // one by one (they watch real scrolling). Reported in the usual order.
+  const doms = {};
+  const urlOf = (s) => `http://127.0.0.1:${port}/options.html?${query(s)}`;
+  const queue = SCENARIOS.filter((s) => !SIZES[s]);
+  await Promise.all(Array.from({ length: 4 }, async () => {
+    for (let s; (s = queue.shift()); ) doms[s] = await runEdge(urlOf(s), path.join(outDir, `edge-options-${s}`));
+  }));
+  for (const s of SCENARIOS.filter((x) => SIZES[x])) doms[s] = await runCdp(urlOf(s), path.join(outDir, `edge-options-${s}`), SIZES[s], shots && path.resolve(shots, `options-${s}.png`), s === "apps-view" ? "secApps" : "secFixed");
   for (const s of SCENARIOS) {
-    const url = `http://127.0.0.1:${port}/options.html?${query(s)}`;
-    const dom = SIZES[s] ? await runCdp(url, path.join(outDir, `edge-options-${s}`), SIZES[s], shots && path.resolve(shots, `options-${s}.png`)) : await runEdge(url, path.join(outDir, `edge-options-${s}`));
+    const dom = doms[s];
     const m = dom.match(/@@BEGIN\r?\n([\s\S]*?)\r?\n?@@END/);
     const lines = m ? decode(m[1]).split(/\r?\n/).filter(Boolean) : ["FAIL no report (the page never finished; a script error?)"];
     // A dump holds your own data: printed only, never written to tests/.out.

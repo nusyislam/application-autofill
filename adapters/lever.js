@@ -92,6 +92,9 @@
     return `resume parse: ${ok ? `fields prefilled after ${AAF.now() - t0} ms` : "nothing prefilled within 5 s"}`;
   }
 
+  // The job's title (and company) as the page shows it, for the application tracker (shared/tracker.js).
+  const jobMeta = () => ({ role: textOf(document.querySelector(".posting-headline h2, .posting-header h2")) });
+
   AAF.adapters.lever = AAF.makeFormAdapter({
     name: "lever",
     detect: () => /^jobs(\.eu)?\.lever\.co$/.test(location.hostname),
@@ -110,5 +113,6 @@
     plainLocationFallback: true,
     keepPrefilled: true,
     jobInfo,
+    jobMeta,
   });
 })();

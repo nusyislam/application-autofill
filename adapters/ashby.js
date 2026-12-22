@@ -150,6 +150,9 @@
     return `resume parse: ${ok ? `fields prefilled after ${AAF.now() - t0} ms` : "nothing prefilled within 6 s"}`;
   }
 
+  // The job's title (and company) as the page shows it, for the application tracker (shared/tracker.js).
+  const jobMeta = () => ({ role: document.querySelector(".ashby-job-posting-heading, h1")?.innerText });
+
   AAF.adapters.ashby = AAF.makeFormAdapter({
     name: "ashby",
     detect: () => location.hostname === "jobs.ashbyhq.com",
@@ -163,6 +166,7 @@
     dateInput,
     noAI,
     jobInfo,
+    jobMeta,
     fileBoxSel: `${ENTRY}, .ashby-application-form-input-file`,
     requiredSel: 'label[class*="_required"]',
     valueFromInput: true,

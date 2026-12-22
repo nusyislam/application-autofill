@@ -257,6 +257,8 @@
   // Learning at submit (and on pagehide), on portals whose adapter asks for it (every form portal; Workday learns at
   // answer time only, YC never).
   if (A.learnOnSubmit) AAF.watchSubmit();
+  // The application tracker: submitted only when a confirmation follows your own submit click (shared/tracker.js).
+  AAF.watchSubmission?.();
   // Types whose shown value is compared before writing (multiselect chips, checkboxes, dates and files
   // keep their own handling).
   const COMPARED = new Set(["text", "textarea", "dropdown", "radio"]);
@@ -438,6 +440,10 @@
     const honesty = document.querySelectorAll('[data-wdaf="honesty"]').length;
     const doneData = { filled: stats.filled, kept: stats.kept, needs: stats.needs, blue: Math.max(0, stats.blue - (stats.drafts - (stats.draftsYellow || 0))), drafts: stats.drafts, ...(traps ? { traps } : {}), ...(honesty ? { honesty } : {}), aiError, site: location.hostname, ...extra, ...(stopped ? { stopped: true } : {}) };
     const onAction = AAF.run.toastAction?.run;
+    // The application tracker (shared/tracker.js): this job added or its last-filled date updated; the toast then offers
+    // "Mark submitted" while its status is still "filled".
+    const track = await AAF.trackFill?.(stats);
+    if (track) doneData.track = track;
     AAF.hideToast?.();
     progress.end();
     if (!inFrame) globalThis.AAF_DONE_TOAST?.(doneData, { local: true, onAction });

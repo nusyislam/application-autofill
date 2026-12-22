@@ -1,0 +1,91 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Careers | Data Analyst</title>
+<!-- Application tracker on iCIMS (fake data, fictional Steadfast): the job page, the form's frame and a step whose address only has ?jobId= are one entry; submitting loads a NEW page (a real reload here): first the form again (rejected: not marked), then the thank-you page. -->
+<script>
+window.__logs = [];
+window.__errors = [];
+const origLog = console.log;
+console.log = (...a) => {
+  if (a[0] === "[autofill]") window.__logs.push(a.slice(1).map((x) => (typeof x === "string" ? x : JSON.stringify(x))).join(" "));
+  origLog(...a);
+};
+window.addEventListener("error", (e) => window.__errors.push("error: " + e.message + " @ " + (e.filename || "").split("/").pop() + ":" + e.lineno));
+window.addEventListener("unhandledrejection", (e) => window.__errors.push("rejection: " + (e.reason && e.reason.stack || e.reason)));
+const STORE = JSON.parse(sessionStorage.getItem("t-store") || "null") || {
+  profile: { firstName: "Test", lastName: "Applicant", email: "test@example.com", answers: { workAuth: "Yes" }, eeo: {}, api: {} },
+  settings: { useAI: false, learn: true, drafts: false },
+  learned: [],
+};
+let onMsg = null;
+window.chrome = {
+  storage: {
+    local: {
+      get: async (keys) => {
+        const ks = typeof keys === "string" ? [keys] : Array.isArray(keys) ? keys : Object.keys(keys || {});
+        const out = {};
+        for (const k of ks) if (STORE[k] !== undefined) out[k] = JSON.parse(JSON.stringify(STORE[k]));
+        return out;
+      },
+      set: async (o) => void Object.assign(STORE, JSON.parse(JSON.stringify(o))),
+    },
+    onChanged: { addListener: () => {} },
+  },
+  runtime: { id: "test-extension", onMessage: { addListener: (fn) => (onMsg = fn) }, sendMessage: async (m) => (/^TRACK_/.test(m.type) ? undefined : {}) }, // no worker yet: no reply
+};
+window.__runFill = () => new Promise((res) => onMsg({ type: "FILL" }, {}, res));
+</script>
+</head>
+<body>
+
+<div id="page"></div>
+<script>
+const STAGE = Number(sessionStorage.getItem("t-stage") || 1);
+const FORM = '<h1 class="iCIMS_Header">Data Analyst</h1><form id="profileForm"><div class="iCIMS_TableRow"><div class="iCIMS_InfoField"><label for="fn">First Name</label></div><div class="iCIMS_InfoData"><input id="fn" name="PersonProfileFields.FirstName" type="text"></div></div><div class="iCIMS_TableRow"><div class="iCIMS_InfoField"><label for="ln">Last Name</label></div><div class="iCIMS_InfoData"><input id="ln" name="PersonProfileFields.LastName" type="text"></div></div><input type="submit" id="submit" value="Submit Profile"></form>';
+document.getElementById("page").innerHTML = STAGE === 3 ? "<h1>Thank you for applying!</h1><p>We have received your application.</p>" : (STAGE === 2 ? "<p>Thank you for applying. Please correct the errors below.</p>" : "") + FORM;
+document.querySelector("form")?.addEventListener("submit", (e) => e.preventDefault());
+window.AAF_TEST_URL = STAGE === 3 ? "https://careers-steadfast.icims.com/jobs/candidate?in_iframe=1" : "https://careers-steadfast.icims.com/jobs/2001/data-analyst/job?mode=apply&iis=LinkedIn&in_iframe=1";
+</script>
+<pre id="out"></pre>
+<!--SCRIPTS-->
+<!--BACKGROUND-->
+<script>
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const lines = [];
+const flush = (what) => { for (const l of window.__logs.splice(0)) if (/tracker/.test(l)) lines.push("LOG " + what + ": " + l); };
+// Every entry the tracker holds now.
+const entries = (what) => {
+  const a = STORE.applications || [];
+  lines.push("FIELD " + what + ": entries = " + a.length);
+  a.forEach((e, i) => lines.push("FIELD " + what + ": #" + (i + 1) + " = " + [e.company, e.role, e.portal, e.url, e.status, "submitted date " + (e.submittedAt ? "set" : "none"), e.lastFilledAt > e.filledAt ? "filled again later" : "filled once"].join(" | ")));
+};
+const at = (url) => (window.AAF_TEST_URL = url);
+const fill = async (what) => { for (const i of document.querySelectorAll("form input[type=text], .ff input[type=text]")) i.value = ""; const r = await window.__runFill(); if (r && r.error) lines.push("ERR " + r.error); await sleep(50); flush(what); entries(what); };
+const click = async (el, what, ms = 5000) => { el.click(); await sleep(ms); flush(what); entries(what); };
+const toast = () => document.getElementById("aaf-done-toast")?.shadowRoot;
+const done = () => (document.getElementById("out").textContent = "@@BEGIN\n" + [...lines, ...window.__errors.map((e) => "ERR " + e)].join("\n") + "\n@@END");
+setTimeout(async () => {
+  window.AAF_TEST_TRUSTED_EVENTS = true; // fixtures can't make trusted events
+  try {
+    const go = (stage) => { sessionStorage.setItem("t-store", JSON.stringify(STORE)); sessionStorage.setItem("t-stage", stage); sessionStorage.setItem("t-lines", JSON.stringify(lines)); location.reload(); return new Promise(() => {}); };
+    lines.unshift(...JSON.parse(sessionStorage.getItem("t-lines") || "[]"));
+    if (STAGE === 1) {
+      await fill("first fill");
+      at("https://careers-steadfast.icims.com/jobs/candidate?jobId=2001&utm_source=x&in_iframe=1");
+      await fill("later step");
+      at("https://careers-steadfast.icims.com/jobs/2001/login?in_iframe=1");
+      await fill("refill");
+      await click(document.getElementById("submit"), "submit clicked", 3000);
+      await go(2);
+    }
+    await sleep(4000);
+    flush(STAGE === 2 ? "the form again" : "thank-you page"); entries(STAGE === 2 ? "the form again" : "thank-you page");
+    if (STAGE === 2) { await click(document.getElementById("submit"), "submit clicked again", 500); await go(3); }
+  } catch (e) { window.__errors.push("run: " + e.stack); }
+  done();
+}, 500);
+</script>
+</body>
+</html>

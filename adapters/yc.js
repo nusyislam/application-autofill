@@ -146,6 +146,12 @@
     return { location: j.location || "", description: `${head}\n\n${j.description || ""}`.trim() };
   }
 
+  // The job's title (and company) as the page shows it, for the application tracker (shared/tracker.js).
+  const jobMeta = () => {
+    const j = jobFromJSON() || jobFromPage() || {};
+    return { role: j.title, company: j.company || (dialog() && dialogInfo(dialog()).company) };
+  };
+
   // ------------------------------------------------------------- the note
   const noDashes = (s) => String(s).replace(/\s*—\s*/g, ", ").replace(/\s*–\s*/g, "-").replace(/,\s*,/g, ",");
   async function draftNote(p, stats) {
@@ -270,6 +276,7 @@
     fillSections,
     watchUserAnswers: () => {}, // nothing on WaaS is learned
     jobInfo,
+    jobMeta,
     formText: () => "", // the note's own ban check is above (the dialog's "AI-assisted tools" line is no ban)
     closePopups: () => {}, // never close the dialog
     rootInfo: () => (dialog() ? "<the apply dialog>" : "<no apply dialog>"),

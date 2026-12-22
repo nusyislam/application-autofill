@@ -294,9 +294,10 @@ function renderDeleted() {
     t.appendChild(tr);
   });
 }
-// The Undo bar (8 s), for deletes, Clear all, Approve all and Reject all.
+// The Undo bar (8 s), for deletes, Clear all, Approve all and Reject all, and the Applications table's deletes
+// (applications.js, which redraws its own table: `after`).
 let undoTimer;
-function showUndo(text, undo) {
+function showUndo(text, undo, after = () => (renderLearned(), renderDeleted())) {
   $("#undoText").textContent = text;
   $("#undo").style.display = "flex";
   clearTimeout(undoTimer);
@@ -305,8 +306,7 @@ function showUndo(text, undo) {
     $("#undo").style.display = "none";
     clearTimeout(undoTimer);
     await undo();
-    renderLearned();
-    renderDeleted();
+    after();
   };
 }
 // Deleting (one entry or "Clear all") moves entries to Recently deleted right away, with an Undo button.
@@ -533,8 +533,9 @@ async function autoSave() {
   if (dirty) await save();
 }
 // Edits that Save saves. Not: file inputs (the resume file is saved when chosen; the LinkedIn PDF only gives text),
-// Pending review answer boxes (saved by Approve), and learned-answer category pickers (saved when changed).
-const savedBySave = (el) => el.type !== "file" && !el.closest("#learnedPending") && !(el.tagName === "SELECT" && el.closest("#learned"));
+// Pending review answer boxes (saved by Approve), learned-answer category pickers (saved when changed), and the
+// Applications section (applications.js saves each change itself).
+const savedBySave = (el) => el.type !== "file" && !el.closest("#secApps") && !el.closest("#learnedPending") && !(el.tagName === "SELECT" && el.closest("#learned"));
 // Both: typing fires input, the browser's address autofill fires input and change (a change alone counts too).
 for (const ev of ["input", "change"]) $("main").addEventListener(ev, (e) => savedBySave(e.target) && changed());
 // The contact fields sit in a <form> only so the browser's address autofill fills them; it never submits (Save saves).
@@ -631,7 +632,8 @@ $("#linkedinPdf").addEventListener("change", (e) => {
 
 async function exportBackup() {
   await save();
-  const data = await chrome.storage.local.get(["profile", "settings", "learned"]);
+  await globalThis.AAF_APPS?.saveNotes();
+  const data = await chrome.storage.local.get(["profile", "settings", "learned", "applications"]);
   if (data.profile?.api) data.profile.api.key = ""; // don't put the key in backups
   const url = URL.createObjectURL(new Blob([JSON.stringify(data, null, 2)], { type: "application/json" }));
   const a = Object.assign(document.createElement("a"), { href: url, download: "application-autofill-backup.json" });

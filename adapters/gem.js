@@ -201,6 +201,13 @@
     },
   };
 
+  // The job's title (and company) as the page shows it, for the application tracker (shared/tracker.js).
+  const jobMeta = () => {
+    const root = formRoot();
+    const head = [...document.querySelectorAll(`${P("jobPostingHeader")}, h1`)].find((el) => !root?.contains(el));
+    return { role: (head?.innerText || "").trim().split("\n")[0] };
+  };
+
   AAF.adapters.gem = AAF.makeFormAdapter({
     name: "gem",
     detect: () => location.hostname === "jobs.gem.com",
@@ -215,5 +222,6 @@
     plainLocationFallback: true,
     customSelect,
     jobInfo,
+    jobMeta,
   });
 })();

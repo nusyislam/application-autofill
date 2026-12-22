@@ -1,0 +1,90 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Data Engineer - Brambleton</title>
+<!-- Application tracker on Workable (fake data, fictional Brambleton): the OVERVIEW and APPLICATION tabs and a refill are one entry; the entry you already moved to Interviewing keeps its status when a confirmation shows. -->
+<script>
+window.__logs = [];
+window.__errors = [];
+const origLog = console.log;
+console.log = (...a) => {
+  if (a[0] === "[autofill]") window.__logs.push(a.slice(1).map((x) => (typeof x === "string" ? x : JSON.stringify(x))).join(" "));
+  origLog(...a);
+};
+window.addEventListener("error", (e) => window.__errors.push("error: " + e.message + " @ " + (e.filename || "").split("/").pop() + ":" + e.lineno));
+window.addEventListener("unhandledrejection", (e) => window.__errors.push("rejection: " + (e.reason && e.reason.stack || e.reason)));
+const STORE = {
+  profile: { firstName: "Test", lastName: "Applicant", email: "test@example.com", answers: { workAuth: "Yes" }, eeo: {}, api: {} },
+  settings: { useAI: false, learn: true, drafts: false },
+  learned: [],
+};
+let onMsg = null;
+window.chrome = {
+  storage: {
+    local: {
+      get: async (keys) => {
+        const ks = typeof keys === "string" ? [keys] : Array.isArray(keys) ? keys : Object.keys(keys || {});
+        const out = {};
+        for (const k of ks) if (STORE[k] !== undefined) out[k] = JSON.parse(JSON.stringify(STORE[k]));
+        return out;
+      },
+      set: async (o) => void Object.assign(STORE, JSON.parse(JSON.stringify(o))),
+    },
+    onChanged: { addListener: () => {} },
+  },
+  runtime: { id: "test-extension", onMessage: { addListener: (fn) => (onMsg = fn) }, sendMessage: async (m) => (/^TRACK_/.test(m.type) ? undefined : {}) }, // no worker yet: no reply
+};
+window.__runFill = () => new Promise((res) => onMsg({ type: "FILL" }, {}, res));
+</script>
+</head>
+<body>
+
+<div id="page"><div><h1>Data Engineer</h1><div data-ui="job-location">New York, New York, United States</div></div><div id="tab"><p>About the role</p></div></div>
+<pre id="out"></pre>
+<!--SCRIPTS-->
+<!--BACKGROUND-->
+<script>
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const lines = [];
+const flush = (what) => { for (const l of window.__logs.splice(0)) if (/tracker/.test(l)) lines.push("LOG " + what + ": " + l); };
+// Every entry the tracker holds now.
+const entries = (what) => {
+  const a = STORE.applications || [];
+  lines.push("FIELD " + what + ": entries = " + a.length);
+  a.forEach((e, i) => lines.push("FIELD " + what + ": #" + (i + 1) + " = " + [e.company, e.role, e.portal, e.url, e.status, "submitted date " + (e.submittedAt ? "set" : "none"), e.lastFilledAt > e.filledAt ? "filled again later" : "filled once"].join(" | ")));
+};
+const at = (url) => (window.AAF_TEST_URL = url);
+const fill = async (what) => { for (const i of document.querySelectorAll("form input[type=text], .ff input[type=text]")) i.value = ""; const r = await window.__runFill(); if (r && r.error) lines.push("ERR " + r.error); await sleep(50); flush(what); entries(what); };
+const click = async (el, what, ms = 5000) => { el.click(); await sleep(ms); flush(what); entries(what); };
+const toast = () => document.getElementById("aaf-done-toast")?.shadowRoot;
+const done = () => (document.getElementById("out").textContent = "@@BEGIN\n" + [...lines, ...window.__errors.map((e) => "ERR " + e)].join("\n") + "\n@@END");
+setTimeout(async () => {
+  window.AAF_TEST_TRUSTED_EVENTS = true; // fixtures can't make trusted events
+  try {
+    const FORM = '<form data-ui="application-form"><section><label><span id="firstname_label"><strong>First name</strong></span><input id="firstname" data-ui="firstname" name="firstname" aria-labelledby="firstname_label" type="text"></label><label><span id="lastname_label"><strong>Last name</strong></span><input id="lastname" data-ui="lastname" name="lastname" aria-labelledby="lastname_label" type="text"></label></section><button data-ui="apply-button" type="submit">Submit application</button></form>';
+    const tab = document.getElementById("tab");
+    at("https://apply.workable.com/brambleton/j/AB12CD34EF/?utm_source=x");
+    await fill("OVERVIEW tab");
+    at("https://apply.workable.com/brambleton/j/AB12CD34EF/apply/");
+    tab.innerHTML = FORM;
+    tab.querySelector("form").addEventListener("submit", (e) => e.preventDefault());
+    await fill("APPLICATION tab");
+    at("https://apply.workable.com/brambleton/j/AB12CD34EF/apply/?src=LinkedIn");
+    await fill("refill");
+    await click(tab.querySelector("button"), "submit clicked");
+    tab.innerHTML = "<h2>Thank you!</h2><p>Your application has been submitted successfully.</p>";
+    await sleep(4000); flush("confirmation"); entries("confirmation");
+    STORE.applications[0].status = "interviewing";
+    at("https://apply.workable.com/brambleton/j/AB12CD34EF/apply/");
+    tab.innerHTML = FORM;
+    tab.querySelector("form").addEventListener("submit", (e) => e.preventDefault());
+    await click(tab.querySelector("button"), "submit again", 500);
+    tab.innerHTML = "<h2>Application submitted</h2>";
+    await sleep(4000); flush("confirmed again"); entries("confirmed again");
+  } catch (e) { window.__errors.push("run: " + e.stack); }
+  done();
+}, 500);
+</script>
+</body>
+</html>

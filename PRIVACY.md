@@ -1,6 +1,6 @@
 # Privacy policy: Application Autofill
 
-Last updated: 2026-11-15. Applies to the Chrome extension "Application Autofill" (the "extension"), published from
+Last updated: 2026-12-21. Applies to the Chrome extension "Application Autofill" (the "extension"), published from
 https://github.com/nusyislam/application-autofill.
 
 ## Summary
@@ -24,12 +24,17 @@ this storage area, and the developer has no access to it.
 | Resume file | The file you choose in Options, stored as a data URL. | To upload it into resume fields. |
 | Settings | Toggles (use Claude, learn, drafts, notification), the confidence threshold, model names. | Behaviour. |
 | Learned answers | Questions you answered yourself on an application page and the answer you gave, with the company a question names; entries you delete stay in "Recently deleted" for 30 days, then disappear. | To reuse your own answer when the same question comes up again. Whole categories are never learned (pay, availability, EEO, attestations, passwords, dates, AI-usage questions; see Options). |
+| Applications list | One entry per job you fill: company, role title, the job page's address, the portal, the dates you first and last filled it and submitted it, a status (filled, submitted, interviewing, rejected, offer) and any notes you write. Entries you delete stay in "Recently deleted" for 30 days, then disappear. | To show you, in Options, which jobs you applied to and where each one stands. It is stored only in your browser and never transmitted: not to the developer, not to Anthropic, not to the portal. |
 | Caches | The category a question was sorted into (question text only, never your answer); skills a Workday site's list did not have (kept 7 days). | So the same question is handled the same way on a rerun, without another API call. |
-| Per-tab notes | In the tab's `sessionStorage`: which fields the extension filled on that page and which drafts it used, so a rerun does not overwrite your edits. | Cleared when the tab closes. |
+| Per-tab notes | In the tab's `sessionStorage`: which fields the extension filled on that page and which drafts it used, so a rerun does not overwrite your edits; the job this tab is on, and that you clicked its submit button, so the applications list can tell when the portal confirms it. | Cleared when the tab closes. |
 
 The extension reads the application page it is filling (field labels, options, the job's title, location and
-description) to decide what to fill. It does not record your browsing, and it runs only on the job-portal sites listed
-in its manifest.
+description) to decide what to fill, and, after you click a submit button, whether the page confirms the application.
+The only page addresses it keeps are those of the jobs you fill (the applications list above), without their tracking
+parameters. It does not record any other browsing, and it runs only on the job-portal sites listed in its manifest.
+
+Files you export from Options (a JSON backup, which includes the applications list, or a CSV of your applications) are
+saved where you choose on your computer; the extension does not send them anywhere.
 
 ## What is sent, and where
 
@@ -52,7 +57,7 @@ Some questions are never sent, whatever the settings: legal attestations and sig
 compensation, start date and availability, notice period, relationships and conflicts of interest, accommodation
 requests, questions about using AI or tools on the application, and any field the extension treats as sensitive
 (passwords, social security numbers, dates of birth, bank and card numbers, licence and passport numbers). The resume
-file itself is never sent.
+file itself is never sent, and neither is anything from your applications list.
 
 How Anthropic handles API inputs is governed by Anthropic's own terms and privacy policy for API users
 (https://www.anthropic.com/legal/privacy), under the account that owns your key. You can revoke the key at any time in
@@ -68,7 +73,7 @@ your data, and happen only when a question on the page needs the job's location 
 - No analytics, usage statistics, telemetry, error reporting or tracking of any kind.
 - No data is sent to the developer or to any third party other than Anthropic, at your instruction, as described above.
 - No selling, renting, sharing or transferring of user data; no use for advertising, credit, lending or any purpose
-  other than filling the application in front of you.
+  other than filling the application in front of you and keeping your own list of the applications you filled.
 - It never submits an application, clicks Next / Continue / Save, or navigates a page. You review and submit.
 
 ## Chrome Web Store user data policy and Limited Use
@@ -77,7 +82,7 @@ The extension's use of user data complies with the Chrome Web Store User Data Po
 requirements:
 
 - User data is used only to provide the single purpose the extension describes: filling job application forms from
-  the profile you maintain.
+  the profile you maintain, and keeping track of those applications for you.
 - User data is transferred only to the AI provider you configured (Anthropic), to answer questions on the page in front
   of you; otherwise only if required for security purposes or to comply with applicable law.
 - User data is never used or transferred for advertising, for determining creditworthiness or for lending purposes.
@@ -92,6 +97,9 @@ requirements:
 - **Your profile and materials**: "Clear fields" at the bottom of Options removes the profile, the resume file and the materials; tick its boxes to also remove the API key and the learned answers.
 - **Learned answers**: delete single entries, or "Clear all"; both move entries to "Recently deleted", where "Delete
   permanently" removes them at once (otherwise after 30 days).
+- **Applications list**: delete single entries, or "Delete all", in Options, Applications; both move entries to
+  "Recently deleted", where "Delete permanently" removes them at once (otherwise after 30 days). "Clear fields" leaves
+  this list alone.
 - **Data held by Anthropic**: subject to Anthropic's retention policy for API usage under your own account; manage it
   from your Anthropic console.
 

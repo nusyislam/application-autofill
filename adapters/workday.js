@@ -1997,6 +1997,9 @@
     return got;
   }
 
+  // The job's title (and company) as the page shows it, for the application tracker (shared/tracker.js).
+  const jobMeta = () => ({ role: document.querySelector('[data-automation-id="jobPostingHeader"]')?.innerText });
+
   AAF.adapters.workday = {
     name: "workday",
     detect: () => /(^|\.)(myworkdayjobs|myworkday|myworkdaysite)\.com$/.test(location.hostname),
@@ -2010,6 +2013,7 @@
     fillSections,
     watchUserAnswers,
     jobInfo,
+    jobMeta,
     closePopups: () => ensureAllClosed(), // on a stop
     // The current step (shared/main.js cancels a run when it changes): the URL plus the progress bar's active
     // step ("My Information", "My Experience", ...); Workday's steps can share a URL.

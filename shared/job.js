@@ -43,6 +43,11 @@
       if (/TELECOMMUTE/i.test(job.jobLocationType || "")) locs.push("Remote");
       if (locs.length) out.location = locs.join("; ");
       if (job.description) out.description = htmlToText(job.description);
+      // For the application tracker (shared/tracker.js).
+      if (job.title) out.title = clean(htmlToText(job.title));
+      const org = [].concat(job.hiringOrganization || [])[0];
+      const co = typeof org === "string" ? org : org?.name;
+      if (co) out.company = clean(htmlToText(co));
       break;
     }
     return out;

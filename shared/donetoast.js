@@ -6,12 +6,13 @@
 //     activeTab grant from the popup / Alt+Shift+F. Nothing else is ever injected into the top page.
 // It must not use anything outside itself (chrome.scripting serializes the function).
 //
-// data: { filled, kept, needs, blue, drafts, aiError, site }
+// data: { filled, kept, needs, blue, drafts, aiError, site, track: { key } }   track = this job's entry in the
+//       application tracker, still "filled": the toast gets a "Mark submitted" button (background.js TRACK_SUBMIT)
 // opts: { local }  "need you" scrolls this document to the first yellow field (else it asks the background
 //                  to scroll the frame that filled);
 //       { frame }  inside an iframe: placed in the part of the iframe that is visible on screen (an embedded
 //                  form's iframe is as tall as the form, so a fixed toast would sit far below the fold).
-// Stays about 10 s, or until closed.
+// Stays about 10 s (30 s with a button, a note or a red warning), or until closed.
 
 (() => {
   if (globalThis.AAF_DONE_TOAST) return;
@@ -73,6 +74,26 @@
       });
       box.appendChild(b2);
     }
+    // The application tracker: marks this job submitted (you submitted it; nothing on the page is clicked).
+    if (data.track && data.track.key) {
+      const b3 = document.createElement("button");
+      b3.className = "track";
+      b3.textContent = "Mark submitted";
+      b3.title = "Record this application as submitted (Options, Applications)";
+      b3.style.cssText = "all:unset;cursor:pointer;margin:6px 6px 0 0;border:1px solid #d1d5db;color:#111827;padding:3px 10px;border-radius:999px;font-weight:600;display:inline-block";
+      b3.addEventListener("click", async () => {
+        if (b3.getAttribute("aria-disabled")) return;
+        b3.setAttribute("aria-disabled", "true");
+        b3.style.cursor = "default";
+        let r = null;
+        try {
+          r = await chrome.runtime.sendMessage({ type: "TRACK_SUBMIT", key: data.track.key });
+        } catch {}
+        b3.textContent = r && r.entry ? "Marked submitted \u2713" : "Couldn't save, try again";
+        if (!(r && r.entry)) b3.removeAttribute("aria-disabled");
+      });
+      box.appendChild(b3);
+    }
     if (n(data.needs)) {
       needs.title = "Scroll to the first field that needs you";
       needs.addEventListener("click", () => {
@@ -91,7 +112,7 @@
       host.remove();
     };
     root.querySelector(".x").addEventListener("click", close);
-    setTimeout(close, data.action || data.note || n(data.traps) || n(data.honesty) ? 30000 : 10000);
+    setTimeout(close, data.track || data.action || data.note || n(data.traps) || n(data.honesty) ? 30000 : 10000);
     (document.body || document.documentElement).appendChild(host);
     // Inside an iframe: the part of the frame that is on screen. An iframe can't read the page's scroll
     // position, but IntersectionObserver reports its elements against the top-level viewport, so a column

@@ -3,6 +3,7 @@
 #   powershell -ExecutionPolicy Bypass -File tests\run.ps1                 # compare the last commit (HEAD) vs working tree
 #   powershell -ExecutionPolicy Bypass -File tests\run.ps1 -Before HEAD~1 # compare against another commit or tag
 #   powershell -ExecutionPolicy Bypass -File tests\run.ps1 -Only greenhouse # only fixtures starting with "greenhouse"
+#   ... -Only ashby -Out tests\.out\p-ashby     # its own output folder, so several subsets can run at the same time
 #
 # Each tests/fixtures/<adapter>-<name>.html is a fake portal page with a stubbed `chrome` API (profile in
 # chrome.storage, canned Claude answers) and a <!--SCRIPTS--> placeholder. The runner fills the placeholder
@@ -12,11 +13,11 @@
 # outline. Timings ("N ms") are masked before diffing. A fixture whose adapter doesn't exist in the
 # "before" tree is run on the working tree only and printed.
 
-param([string]$Before = "HEAD", [string]$Only = "", [int]$BudgetMs = 1800000)
+param([string]$Before = "HEAD", [string]$Only = "", [string]$Out = "", [int]$BudgetMs = 1800000)
 
 $ErrorActionPreference = "Stop"
 $repo = Split-Path $PSScriptRoot -Parent
-$out = Join-Path $PSScriptRoot ".out"
+if (-not $Out) { $Out = Join-Path $PSScriptRoot ".out" } elseif (-not [IO.Path]::IsPathRooted($Out)) { $Out = Join-Path $repo $Out }
 $edge = @("${env:ProgramFiles(x86)}\Microsoft\Edge\Application\msedge.exe", "$env:ProgramFiles\Microsoft\Edge\Application\msedge.exe") | Where-Object { Test-Path $_ } | Select-Object -First 1
 if (-not $edge) { throw "Microsoft Edge not found" }
 
@@ -74,9 +75,12 @@ function Build-Page($fixture, $tree, $adapter, $dest) {
   };
   const fetch = (...a) => (window.__bgFetch || viaStub)(...a);
   const importScripts = () => {};
-  // LEARN_SAVE always goes to this background, whatever the fixture's own sendMessage stub does with it.
+  // Headless virtual time runs on while a real lock is being granted: the tracker's own queue instead.
+  Object.defineProperty(navigator, "locks", { value: undefined, configurable: true });
+  // LEARN_SAVE and the application tracker's messages always go to this background, whatever the fixture's own
+  // sendMessage stub does with them.
   const pageSend = window.chrome.runtime.sendMessage;
-  window.chrome.runtime.sendMessage = (msg, ...rest) => (msg && msg.type === "LEARN_SAVE" ? window.__bgSend(msg) : pageSend(msg, ...rest));
+  window.chrome.runtime.sendMessage = (msg, ...rest) => (msg && /^(LEARN_SAVE|TRACK_FILL|TRACK_SUBMIT)$/.test(msg.type) ? window.__bgSend(msg) : pageSend(msg, ...rest));
   window.__bgSend = (msg) => new Promise((res) => {
     let done = false;
     const reply = (r) => { if (!done) { done = true; res(r); } };
@@ -138,6 +142,10 @@ if ($failed) { Write-Host "$failed fixture(s) differ or errored" -ForegroundColo
 # Claude call, and an HTTP 400 reported as a rejected request. A failure fails the run (exit 1).
 & node (Join-Path $PSScriptRoot "bg-request.js")
 if ($LASTEXITCODE -ne 0) { Write-Host "background request check failed" -ForegroundColor Red; exit 1 }
+
+# The application tracker's rules (tests\track-rules.js, Node): the same job across addresses, confirmation wordings, CSV.
+& node (Join-Path $PSScriptRoot "track-rules.js") | Where-Object { $_ -notmatch "^ok" }
+if ($LASTEXITCODE -ne 0) { Write-Host "tracker rules check failed" -ForegroundColor Red; exit 1 }
 
 # The Options page (tests\options\run.js, Node + headless Edge over a loopback-only server): the setup guide, PDF text
 # extraction with the bundled pdf.js, Next saving, and the Clear fields dialog. A failure fails the run (exit 1).
