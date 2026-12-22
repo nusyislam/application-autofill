@@ -23,8 +23,11 @@
   const str = (v, max = 500) => (typeof v === "string" || typeof v === "number" ? String(v).replace(/\u0000/g, "").trim().slice(0, max) : "");
 
   // ------------------------------------------------------------- job addresses
-  // Query params that say where a visitor came from, never which job it is.
-  const TRACKING = /^(utm_.*|src|source|sources|ref|refs|referrer|referer|referral|gh_src|lever-.*|trk.*|tracking.*|_gl|_ga|fbclid|gclid|msclkid|mc_cid|mc_eid|igshid|iis|iisn|sourcetype|jobboardsource|recruiter.*|codes|in_iframe|embed|mobile|needsredirect|hashed)$/i;
+  // Query params known to say where a visitor came from, never which job it is. Anything not surely one is kept: a kept
+  // tracking param costs a second row at worst, a dropped job id would make two jobs one.
+  const TRACKING = /^(utm_.*|gh_src|src|source|ref|referrer|referer|referral|lever-(source|origin|via|referer|campaign|medium).*|trk|trkinfo|trackingid|jobboardsource|iis|iisn|_gl|_ga|fbclid|gclid|msclkid|mc_cid|mc_eid|igshid)$/i;
+  // Also dropped from the addresses saved before 2026-12-21's narrower list (planCsv still finds those entries).
+  const DROPPED_BEFORE = /^(sources|refs|lever-.*|trk.*|tracking.*|sourcetype|recruiter.*|codes|in_iframe|embed|mobile|needsredirect|hashed)$/i;
   const decode = (s) => {
     try {
       return decodeURIComponent(s);
@@ -151,6 +154,14 @@
     const j = jobUrl(e?.url);
     return j ? j.key || j.generic : `text:${norm(e?.company)}|${norm(e?.role)}`;
   };
+  // The key an entry saved with the older list would have for this address, or "" when it's no different.
+  function oldKeyOf(e) {
+    const u = toUrl(e?.url);
+    if (!u) return "";
+    const drop = [...new Set(u.searchParams.keys())].filter((k) => DROPPED_BEFORE.test(k));
+    for (const k of drop) u.searchParams.delete(k);
+    return drop.length ? keyOf({ url: u.href }) : "";
+  }
   // The portal's own "thank you" address: Lever /<company>/<id>/thanks, Greenhouse .../confirmation. The others have none
   // we know of; their confirmation is read from the page's text.
   function confirmationUrl(raw) {
@@ -370,6 +381,9 @@
     if (!cols.includes("url") && !(cols.includes("company") && cols.includes("role"))) throw new Error('its first row needs a "Job URL" column, or "Company" and "Role"');
     const mine = new Map(list.map((e) => [keyOf(e), e]));
     const work = new Map(); // key -> { base (yours, or null), entry, fields }
+    const taken = new Set();
+    const urlAt = cols.indexOf("url");
+    const rowKeys = new Set(rows.slice(1).map((r) => keyOf({ url: uncell(r[urlAt] ?? "").trim() })));
     const skipped = [];
     const ignored = [];
     for (const r of rows.slice(1)) {
@@ -398,8 +412,12 @@
       const key = keyOf(got);
       let w = work.get(key);
       if (!w) {
-        const base = mine.get(key) || null;
-        w = { key, base, entry: base ? { ...base } : null, fields: new Set() };
+        let base = mine.get(key) || null;
+        // Saved with the older, shorter address: it's that entry (once), which gets its full address back.
+        const was = base ? null : mine.get(oldKeyOf(got));
+        const full = !!was && !taken.has(was) && !rowKeys.has(keyOf(was));
+        if (full) taken.add((base = was));
+        w = { key: base ? keyOf(base) : key, base, entry: base ? { ...base, ...(full && { url: j.url }) } : null, fields: new Set(full ? ["url"] : []) };
         work.set(key, w);
       }
       if (!w.entry) {

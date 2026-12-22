@@ -57,6 +57,9 @@ const DIFFERENT = [
   [`https://jobs.ashbyhq.com/acme/${U1}`, `https://jobs.ashbyhq.com/acme/${U2}`],
   ["https://careers-acme.icims.com/jobs/2001/a/job", "https://careers-other.icims.com/jobs/2001/a/job"],
   ["https://acme.example/careers?id=1", "https://acme.example/careers?id=2"],
+  ["https://www.acme.example/careers/apply?gh_jid=4100001&utm_source=x", "https://www.acme.example/careers/apply?gh_jid=4100002&utm_source=x"],
+  // Not surely tracking: kept.
+  ...["codes", "recruiterId", "embed", "mobile", "hashed", "sources", "req", "jid", "tracking_job"].map((k) => [`https://acme.example/careers?${k}=1`, `https://acme.example/careers?${k}=2`]),
 ];
 for (const [a, b] of DIFFERENT) check(`different jobs: ${a.replace("https://", "").slice(0, 60)}`, T.keyOf({ url: a }) !== T.keyOf({ url: b }), T.keyOf({ url: a }));
 for (const u of ["https://acme.wd5.myworkdayjobs.com/en-US/Careers", "https://acme.wd5.myworkdayjobs.com/en-US/Careers/userHome", "https://careers-acme.icims.com/jobs/search?ss=1", "https://apply.workable.com/acme/", "https://job-boards.greenhouse.io/acme"]) eq(`no job in ${u.replace("https://", "")}`, key(u), "");
@@ -90,6 +93,18 @@ const merged = T.mergeEntry({ ...list[0], notes: "mine" }, { company: "Theirs", 
 eq("a backup's entry fills blanks, yours win", [merged.company, merged.notes, T.dayOf(merged.filledAt), T.dayOf(merged.lastFilledAt), merged.status], ["Acme", "mine", "2026-10-31", "2026-11-09", "interviewing"]);
 eq("an unusable address isn't kept", T.clean({ company: "A", role: "B", url: "javascript:alert(1)" }).url, "");
 
+// --- the list itself: one row per job
+const rowsFor = (...urls) => {
+  const l = [];
+  for (const url of urls) T.recordFill(l, { company: "Acme", role: "Analyst", url }, day(1));
+  return l.map((e) => e.url);
+};
+const PAGE = "https://www.acme.example/careers/job";
+eq("two jobs on one company page that differ only by gh_jid: two rows, each with its gh_jid", rowsFor(`${PAGE}?gh_jid=4100001&gh_src=x`, `${PAGE}?gh_jid=4100002&gh_src=x`, `${PAGE}?utm_source=y&gh_jid=4100001`), [`${PAGE}?gh_jid=4100001`, `${PAGE}?gh_jid=4100002`]);
+eq("an Ashby posting and its /application page: one row", rowsFor(`https://jobs.ashbyhq.com/acme/${U1}`, `https://jobs.ashbyhq.com/acme/${U1}/application`), [`https://jobs.ashbyhq.com/acme/${U1}`]);
+eq("the other way round: the same row", rowsFor(`https://jobs.ashbyhq.com/acme/${U1}/application/?ref=x`, `https://jobs.ashbyhq.com/acme/${U1}`), [`https://jobs.ashbyhq.com/acme/${U1}`]);
+eq("a Lever posting and its /apply page: one row", rowsFor(`https://jobs.lever.co/acme/${U1}/apply?lever-source=x`, `https://jobs.lever.co/acme/${U1}`), [`https://jobs.lever.co/acme/${U1}`]);
+
 // --- CSV
 const tricky = { company: 'Acme, "Labs"', role: "=SUM(A1:A9)", url: GH, portal: "Greenhouse", filledAt: new Date(day(1)).toISOString(), lastFilledAt: new Date(day(5)).toISOString(), submittedAt: "", status: "filled", notes: "line one\nline two, with \"quotes\"\n-3 days" };
 const csv = T.toCsv([tricky, { ...tricky, url: "https://jobs.gem.com/acme/x", company: "@acme", role: "'=already", notes: "+1 646-555-0100" }]);
@@ -117,6 +132,16 @@ for (const [raw, want] of [
 const oldFile = `\uFEFFCompany,Role,Portal,Job URL,Date filled,Date last filled,Date submitted,Status,Notes\r\nAcme,Analyst,Greenhouse,${GH},2026-11-01,2026-11-05,2026-11-06,submitted,hello\r\n`;
 plan = T.planCsv(oldFile, []);
 eq("a file exported before the column change still imports", [plan.add.length, plan.add[0].portal, plan.add[0].url, T.dayOf(plan.add[0].filledAt), T.dayOf(plan.add[0].lastFilledAt), T.dayOf(plan.add[0].submittedAt), plan.add[0].status, plan.add[0].notes], [1, "Greenhouse", T.jobUrl(GH).url, "2026-11-01", "2026-11-05", "2026-11-06", "submitted", "hello"]);
+// Saved while "codes" was still dropped: the same link again is that entry, with its full address back.
+const short = T.clean({ company: "Acme", role: "Analyst", url: "https://acme.example/careers", notes: "mine", status: "interviewing" });
+const sameLink = "Job URL\nhttps://acme.example/careers?codes=A\n";
+plan = T.planCsv(sameLink, [short]);
+let after = T.applyPlan([short], plan);
+eq("an entry saved with the older rule isn't lost or duplicated", after.map((e) => [e.url, e.notes, e.status]), [["https://acme.example/careers?codes=A", "mine", "interviewing"]]);
+plan = T.planCsv(sameLink, after);
+eq("and stays one entry the next time", [plan.add.length, plan.update.length, plan.same], [0, 0, 1]);
+plan = T.planCsv(sameLink + "https://acme.example/careers?codes=B\n", [short]);
+eq("two jobs that differ by it: the saved one and a new one", T.applyPlan([short], plan).map((e) => e.url), ["https://acme.example/careers?codes=A", "https://acme.example/careers?codes=B"]);
 plan = T.planCsv(`Job URL;Status;Company;Notes\r\n${GH}?utm_source=x;Interviewing;;\r\n${GH};;;"a; b"\r\njobs.lever.co/acme/${U1}/apply;applied;Acme;\r\n;;No address;\r\n`, [T.clean(tricky)]);
 eq("semicolons, one job twice in the file, blanks never clear", [plan.add.length, plan.update.length, plan.update[0].entry.status, plan.update[0].entry.notes, plan.update[0].entry.company, plan.add[0].status, plan.add[0].url, plan.skipped.map((x) => x.line)], [1, 1, "interviewing", "a; b", tricky.company, "submitted", `https://jobs.lever.co/acme/${U1}`, [5]]);
 plan = T.planCsv(`Company,Role,Date submitted,Status,Job URL\nAcme,Analyst,11/6/2026,ghosted,javascript:alert(1)\n`, []);
