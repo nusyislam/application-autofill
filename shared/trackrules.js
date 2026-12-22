@@ -40,6 +40,18 @@
     const t = decode(String(s || "")).replace(/[-_+\s]+/g, " ").trim();
     return t && t === t.toLowerCase() ? t.replace(/(^|\s)\p{L}/gu, (c) => c.toUpperCase()) : t;
   };
+  // A board slug / tenant as a company name: "acme-labs-inc" -> "Acme Labs".
+  const slugCompany = (s) => {
+    let t = fromSlug(s);
+    for (let was = ""; was !== t; ) [was, t] = [t, t.replace(/[\s,]+(inc|llc|ltd|co)\.?$/i, "")];
+    return t;
+  };
+  // Never a company: the job's own title, or a word the page uses for itself.
+  const NOT_COMPANY = /^(the )?((company )?careers?( (page|site|portal))?|jobs?( (board|page|openings?))?|open (positions?|roles)|apply( now| here)?|(job )?applications?( (form|submitted|received|confirmation))?|confirmation( page)?|submitted|success|thank you|thanks|company|logo|home|welcome|untitled)$/;
+  const companyOk = (company, ...roles) => {
+    const c = norm(company);
+    return !!c && !NOT_COMPANY.test(c) && !roles.some((r) => norm(r) === c);
+  };
   const LOCALE = /^[a-z]{2}-[a-z]{2}$/i;
   const UUID = /^[0-9a-f]{8}-[0-9a-f-]{20,}$/i;
 
@@ -72,7 +84,7 @@
       return {
         key: `${host}/${segs.slice(0, i).join("/")}/${last}`.toLowerCase(),
         url: `${u.origin}/${[...u.pathname.split("/").filter(Boolean).filter((s, n) => n === 0 && LOCALE.test(s)), ...segs.slice(0, i + 1), ...job].join("/")}`,
-        company: fromSlug(tenant),
+        company: slugCompany(tenant),
         role: fromSlug(decode(last).replace(/_[A-Za-z]{0,6}[-_]?\d[\w-]*$/, "")),
       };
     },
@@ -85,14 +97,14 @@
       const id = embed ? u.searchParams.get("token") : at >= 0 ? segs[at + 1] : u.searchParams.get("gh_jid");
       const board = embed ? u.searchParams.get("for") : at > 0 ? segs[at - 1] : "";
       if (!/^\d+$/.test(id || "")) return null;
-      return { key: `greenhouse/${eu}${id}`, url: board ? `${u.origin}/${encodeURIComponent(board)}/jobs/${id}` : `${u.origin}/embed/job_app?token=${id}`, company: fromSlug(board), role: "" };
+      return { key: `greenhouse/${eu}${id}`, url: board ? `${u.origin}/${encodeURIComponent(board)}/jobs/${id}` : `${u.origin}/embed/job_app?token=${id}`, company: slugCompany(board), role: "" };
     },
     // /<company>/<uuid>[/application]
-    ashby: (u, host, segs) => (UUID.test(segs[1] || "") ? { key: `ashby/${segs[1].toLowerCase()}`, url: `${u.origin}/${segs[0]}/${segs[1]}`, company: fromSlug(segs[0]), role: "" } : null),
+    ashby: (u, host, segs) => (UUID.test(segs[1] || "") ? { key: `ashby/${segs[1].toLowerCase()}`, url: `${u.origin}/${segs[0]}/${segs[1]}`, company: slugCompany(segs[0]), role: "" } : null),
     // /<company>/<uuid>[/apply | /thanks]
-    lever: (u, host, segs) => (UUID.test(segs[1] || "") ? { key: `lever/${segs[1].toLowerCase()}`, url: `${u.origin}/${segs[0]}/${segs[1]}`, company: fromSlug(segs[0]), role: "" } : null),
+    lever: (u, host, segs) => (UUID.test(segs[1] || "") ? { key: `lever/${segs[1].toLowerCase()}`, url: `${u.origin}/${segs[0]}/${segs[1]}`, company: slugCompany(segs[0]), role: "" } : null),
     // /<company>/<id>
-    gem: (u, host, segs) => (segs[1] ? { key: `gem/${segs[0].toLowerCase()}/${segs[1]}`, url: `${u.origin}/${segs[0]}/${segs[1]}`, company: fromSlug(segs[0]), role: "" } : null),
+    gem: (u, host, segs) => (segs[1] ? { key: `gem/${segs[0].toLowerCase()}/${segs[1]}`, url: `${u.origin}/${segs[0]}/${segs[1]}`, company: slugCompany(segs[0]), role: "" } : null),
     // /jobs/<id>/<title>/<job | login | candidate | questions | ...>; some steps carry the id as a query param.
     icims(u, host, segs) {
       const at = segs.indexOf("jobs");
@@ -100,22 +112,22 @@
       if (!id) return null;
       const slug = at >= 0 && segs[at + 1] === id && segs[at + 3] ? segs[at + 2] : "";
       const company = host.split(".")[0].replace(/^(\w*careers|jobs|external|internal)-|-(careers|jobs)$/g, "");
-      return { key: `${host}/jobs/${id}`, url: `${u.origin}/jobs/${id}/${slug ? slug + "/" : ""}job`, company: /^(careers|jobs)$/.test(company) ? "" : fromSlug(company), role: fromSlug(slug) };
+      return { key: `${host}/jobs/${id}`, url: `${u.origin}/jobs/${id}/${slug ? slug + "/" : ""}job`, company: /^(careers|jobs)$/.test(company) ? "" : slugCompany(company), role: fromSlug(slug) };
     },
     // [/en-GB]/<company>/jobs/<id>[/apply]
     rippling(u, host, segs) {
-      if (LOCALE.test(segs[0] || "")) segs = segs.slice(1);
-      return segs[1] === "jobs" && segs[2] ? { key: `rippling/${segs[2].toLowerCase()}`, url: `${u.origin}/${segs.slice(0, 3).join("/")}`, company: fromSlug(segs[0]), role: "" } : null;
+      if (LOCALE.test(segs[0] || "") && segs[1] !== "jobs") segs = segs.slice(1);
+      return segs[1] === "jobs" && segs[2] ? { key: `rippling/${segs[2].toLowerCase()}`, url: `${u.origin}/${segs.slice(0, 3).join("/")}`, company: slugCompany(segs[0]), role: "" } : null;
     },
     // /<company>/j/<shortcode>[/apply]
     workable(u, host, segs) {
       const at = segs.indexOf("j");
       const code = at >= 0 ? segs[at + 1] : "";
-      return code ? { key: `workable/${code.toLowerCase()}`, url: `${u.origin}/${segs.slice(0, at + 2).join("/")}/`, company: at > 0 ? fromSlug(segs[at - 1]) : "", role: "" } : null;
+      return code ? { key: `workable/${code.toLowerCase()}`, url: `${u.origin}/${segs.slice(0, at + 2).join("/")}/`, company: at > 0 ? slugCompany(segs[at - 1]) : "", role: "" } : null;
     },
     yc(u, host, segs) {
       if (/workatastartup\.com$/.test(host)) return segs[0] === "jobs" && segs[1] ? { key: `yc/${segs[1].toLowerCase()}`, url: `${u.origin}/jobs/${segs[1]}`, company: "", role: "" } : null;
-      return segs[0] === "companies" && segs[2] === "jobs" && segs[3] ? { key: `yc/${segs[3].toLowerCase()}`, url: `${u.origin}/${segs.slice(0, 4).join("/")}`, company: fromSlug(segs[1]), role: "" } : null;
+      return segs[0] === "companies" && segs[2] === "jobs" && segs[3] ? { key: `yc/${segs[3].toLowerCase()}`, url: `${u.origin}/${segs.slice(0, 4).join("/")}`, company: slugCompany(segs[1]), role: "" } : null;
     },
   };
   const portalOf = (host) =>
@@ -254,6 +266,27 @@
     if (was.status === "filled") list[i] = setStatus(was, "submitted", now);
     else if (!was.submittedAt) list[i] = { ...was, submittedAt: iso(now) };
     return { entry: list[i], changed: list[i] !== was };
+  }
+  // The toast's Undo: only a submitted entry goes back to filled; a later status stays.
+  function undoSubmitted(list, key) {
+    const i = find(list, key);
+    if (i < 0) return null;
+    const was = list[i];
+    if (was.status === "submitted") list[i] = setStatus(was, "filled");
+    return { entry: list[i], changed: list[i] !== was };
+  }
+  // Entries saved with the role as their company (Rippling, before the company sources were checked): the company the
+  // address names instead. Returns what it found, [{ entry, from, to }], `to` "" when the address names none (left as is).
+  function repairCompanies(list) {
+    const out = [];
+    list.forEach((e, i) => {
+      if (!norm(e.company) || norm(e.company) !== norm(e.role)) return;
+      const co = jobUrl(e.url)?.company;
+      const to = companyOk(co, e.role) ? co : "";
+      if (to) list[i] = { ...e, company: to };
+      out.push({ entry: list[i], from: e.company, to });
+    });
+    return out;
   }
   // The same job from a backup (or a restored one): yours win, its values fill your blanks, the earliest first fill and
   // the latest last fill count, and a status past "filled" beats an untouched "filled".
@@ -447,6 +480,6 @@
 
   globalThis.AAF_TRACK = {
     STATUSES, PORTALS, DELETED_DAYS, COLUMNS, norm, jobUrl, keyOf, confirmationUrl, confirmText, clean, label, dayOf, statusOf,
-    recordFill, setStatus, markSubmitted, mergeEntry, same, pruneDeleted, change, toCsv, parseCsv, planCsv, applyPlan,
+    recordFill, setStatus, markSubmitted, undoSubmitted, repairCompanies, companyOk, mergeEntry, same, pruneDeleted, change, toCsv, parseCsv, planCsv, applyPlan,
   };
 })();

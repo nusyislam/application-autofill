@@ -1293,7 +1293,7 @@ greenhouse-tracker :: embedded form: entries => = 1
 greenhouse-tracker :: refill: entries => = 1
 greenhouse-tracker :: refill: #1 => Brambleton | Data Engineer | Greenhouse | https://job-boards.greenhouse.io/brambleton/jobs/4100001 | filled | submitted date none | filled again later
 greenhouse-tracker :: toast button = => Mark submitted
-greenhouse-tracker :: toast button after the click => Marked submitted
+greenhouse-tracker :: toast after the click => Marked submitted
 greenhouse-tracker :: Mark submitted: #1 => Brambleton | Data Engineer | Greenhouse | https://job-boards.greenhouse.io/brambleton/jobs/4100001 | submitted | submitted date set |
 greenhouse-tracker :: fill after submitting: #1 => Brambleton | Data Engineer | Greenhouse | https://job-boards.greenhouse.io/brambleton/jobs/4100001 | submitted | submitted date set |
 greenhouse-tracker :: toast button once submitted => (none)
@@ -1312,6 +1312,58 @@ ashby-tracker :: confirmation: entries => = 1
 ashby-tracker :: !LOG => couldn't save
 ashby-tracker :: !LOG => isn't in the tracker
 ashby-tracker :: !LOG => tracker: failed
+ashby-toast-status :: button: after the fill => toast: [Mark submitted] | tracker: filled
+ashby-toast-status :: button: pressed => Marked submitted [Undo] | tracker: submitted
+ashby-toast-status :: button: focus = => Undo
+ashby-toast-status :: button: Undo => toast: [Mark submitted] | tracker: filled
+ashby-toast-status :: button: focus after Undo => Mark submitted
+ashby-toast-status :: button: 7 s later still up => Marked submitted [Undo]
+ashby-toast-status :: refill of a submitted job => Already submitted [Undo] | tracker: submitted 2026-12-01
+ashby-toast-status :: refill: another job added => Already submitted [Undo]
+ashby-toast-status :: refill: Undo => toast: [Mark submitted] | tracker: filled
+ashby-toast-status :: refill: marked again, the first date back => Marked submitted [Undo] | tracker: submitted 2026-12-01
+ashby-toast-status :: page: submit clicked, nothing confirmed yet => toast: [Mark submitted] | tracker: filled
+ashby-toast-status :: page: the green Success box => Submitted (the page confirmed it) [Undo] | tracker: submitted
+ashby-toast-status :: page: Undo: => toast: [Mark submitted] | tracker: filled
+ashby-toast-status :: page: Undo stays => toast: [Mark submitted] | tracker: filled
+ashby-toast-status :: late: 5 s later still up => Submitted (the page confirmed it) [Undo]
+ashby-toast-status :: late: closed in the end => no toast
+ashby-toast-status :: Options: set to submitted => Submitted (set in Options) [Undo]
+ashby-toast-status :: Options: set to interviewing => Already in your list as interviewing
+ashby-toast-status :: Options: deleted => no tracker line
+ashby-toast-status :: listeners after closing => none left
+ashby-toast-status :: !LOG => couldn't save
+ashby-toast-status :: !LOG => tracker: failed
+rippling-company :: stored before, after the start => = Acme Labs | AI Engineer ; Data Analyst | data analyst ; Thornfield | AI Engineer
+rippling-company :: apply page: #1 => = Acme Labs | AI Engineer | Rippling
+rippling-company :: confirmation page: #1 => = Acme Labs | AI Engineer | Rippling | https://ats.rippling.com/acme-labs-inc/jobs/0a1b2c3d-1111-4222-8333-444455556666 | submitted
+rippling-company :: first seen on the confirmation page => = Acme Labs | AI Engineer
+rippling-company :: title with the company, the board slug => = Thornfield | AI Engineer
+rippling-company :: title with the role twice => = Acme Labs | AI Engineer
+greenhouse-company :: JSON-LD first => = Brambleton Group |
+greenhouse-company :: JSON-LD naming the role: the header => = Bramble Header |
+ashby-company :: logo: => = Kestrel Labs |
+ashby-company :: logo saying only Careers => = Kestrel Site |
+ashby-company :: a footer's Powered by logo => = Kestrel Title |
+lever-company :: og:site_name: => = Palisade |
+lever-company :: og:site_name Lever => = Palisade Title |
+workable-company :: Role - Company: => = Fernhollow |
+workable-company :: Company | Careers => = Fernhollow |
+workable-company :: Careers at Company => = Fernhollow |
+workable-company :: Role - Company - Careers => = Fernhollow |
+workable-company :: no company in the title => = Fernhq |
+gem-company :: slug: => = North Field |
+workday-company :: tenant in the host => = Thornfield |
+workday-company :: tenant in the path => = Acme Labs |
+yc-applied :: cancelled: the dialog closed, still Apply => = 90001 filled | toast: [Mark submitted]
+yc-applied :: sent: Applied => = 90001 submitted (dated) |
+yc-applied :: sent: Applied: = => Submitted (the page confirmed it) [Undo]
+yc-applied :: Undo stays => = 90001 filled |
+yc-applied-reload :: loaded showing Applied => = 90001 submitted (dated), 90002 interviewing, 90003 filled |
+yc-applied-reload :: a job already interviewing => = 90001 submitted (dated), 90002 interviewing, 90003 filled |
+yc-applied-reload :: a job never filled here => = 90001 submitted (dated), 90002 interviewing, 90003 filled |
+yc-applied-reload :: a filled job still showing Apply => 90003 filled |
+yc-applied-reload :: an Applied control that is not off => 90003 filled |
 icims-tracker :: first fill: #1 => Steadfast | Data Analyst | iCIMS | https://careers-steadfast.icims.com/jobs/2001/data-analyst/job | filled | submitted date none | filled once
 icims-tracker :: later step: entries => = 1
 icims-tracker :: refill: entries => = 1

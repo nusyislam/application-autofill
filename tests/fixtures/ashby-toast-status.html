@@ -1,0 +1,152 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Machine Learning Engineer @ Kestrel Labs</title>
+<!-- The Done toast follows the tracker (fake data, fictional Kestrel Labs): Mark submitted + Undo, the Ashby success message on the same address, a refill of a submitted job, a change made in Options, a deleted entry. -->
+<script>
+window.__logs = [];
+window.__errors = [];
+const origLog = console.log;
+console.log = (...a) => {
+  if (a[0] === "[autofill]") window.__logs.push(a.slice(1).map((x) => (typeof x === "string" ? x : JSON.stringify(x))).join(" "));
+  origLog(...a);
+};
+window.addEventListener("error", (e) => window.__errors.push("error: " + e.message + " @ " + (e.filename || "").split("/").pop() + ":" + e.lineno));
+window.addEventListener("unhandledrejection", (e) => window.__errors.push("rejection: " + (e.reason && e.reason.stack || e.reason)));
+const STORE = {
+  profile: { firstName: "Test", lastName: "Applicant", email: "test@example.com", answers: { workAuth: "Yes" }, eeo: {}, api: {} },
+  settings: { useAI: false, learn: true, drafts: false },
+  learned: [],
+};
+let onMsg = null;
+const onStore = new Set();
+window.chrome = {
+  storage: {
+    local: {
+      get: async (keys) => {
+        const ks = typeof keys === "string" ? [keys] : Array.isArray(keys) ? keys : Object.keys(keys || {});
+        const out = {};
+        for (const k of ks) if (STORE[k] !== undefined) out[k] = JSON.parse(JSON.stringify(STORE[k]));
+        return out;
+      },
+      set: async (o) => {
+        const c = Object.fromEntries(Object.entries(o).filter(([k, v]) => JSON.stringify(STORE[k]) !== JSON.stringify(v)).map(([k, v]) => [k, { newValue: v }]));
+        Object.assign(STORE, JSON.parse(JSON.stringify(o)));
+        if (Object.keys(c).length) for (const fn of [...onStore]) setTimeout(() => fn(c, "local"), 0);
+      },
+    },
+    onChanged: { addListener: (fn) => onStore.add(fn), removeListener: (fn) => onStore.delete(fn) },
+  },
+  runtime: { id: "test-extension", onMessage: { addListener: (fn) => (onMsg = fn) }, sendMessage: async (m) => (/^TRACK_/.test(m.type) ? undefined : {}) }, // no worker yet: no reply
+};
+window.__runFill = () => new Promise((res) => onMsg({ type: "FILL" }, {}, res));
+</script>
+</head>
+<body>
+
+<div id="page">
+<p>Thank you for applying to Kestrel Labs. Please answer every question below.</p>
+<div class="ashby-application-form-container"><div class="ashby-application-form-section-container">
+  <div class="ashby-application-form-field-entry" data-field-path="_systemfield_name"><label class="ashby-application-form-question-title _required_1" for="_systemfield_name">Name</label><input class="ashby-application-form-input-text" id="_systemfield_name" name="_systemfield_name" type="text" required></div>
+  <div class="ashby-application-form-field-entry" data-field-path="_systemfield_email"><label class="ashby-application-form-question-title _required_1" for="_systemfield_email">Email</label><input class="ashby-application-form-input-text" id="_systemfield_email" name="_systemfield_email" type="text" required></div>
+</div></div>
+<div id="msg"></div>
+<button type="button" id="submit">Submit Application</button>
+</div>
+<pre id="out"></pre>
+<!--SCRIPTS-->
+<!--BACKGROUND-->
+<script>
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const lines = [];
+const flush = (what) => { for (const l of window.__logs.splice(0)) if (/tracker/.test(l)) lines.push("LOG " + what + ": " + l); };
+// Every entry the tracker holds now.
+const entries = (what) => {
+  const a = STORE.applications || [];
+  lines.push("FIELD " + what + ": entries = " + a.length);
+  a.forEach((e, i) => lines.push("FIELD " + what + ": #" + (i + 1) + " = " + [e.company, e.role, e.portal, e.url, e.status, "submitted date " + (e.submittedAt ? "set" : "none"), e.lastFilledAt > e.filledAt ? "filled again later" : "filled once"].join(" | ")));
+};
+const at = (url) => (window.AAF_TEST_URL = url);
+const fill = async (what) => { for (const i of document.querySelectorAll("form input[type=text], .ff input[type=text]")) i.value = ""; const r = await window.__runFill(); if (r && r.error) lines.push("ERR " + r.error); await sleep(50); flush(what); entries(what); };
+const click = async (el, what, ms = 5000) => { el.click(); await sleep(ms); flush(what); entries(what); };
+const toast = () => document.getElementById("aaf-done-toast")?.shadowRoot;
+const done = () => (document.getElementById("out").textContent = "@@BEGIN\n" + [...lines, ...window.__errors.map((e) => "ERR " + e)].join("\n") + "\n@@END");
+setTimeout(async () => {
+  window.AAF_TEST_TRUSTED_EVENTS = true; // fixtures can't make trusted events
+  window.__other = onStore.size;
+  const PAGE = document.getElementById("page").innerHTML;
+  const status = () => (STORE.applications || []).map((e) => e.status + (e.submittedAt ? " " + e.submittedAt.slice(0, 10) : "")).join() || "none";
+  const live = () => toast()?.querySelector('[role="status"][aria-live="polite"]');
+  const show = async (what, ms = 300) => { await sleep(ms); flush(what); lines.push("FIELD " + what + ": = " + (toast() ? "toast: " + ([...(live()?.querySelectorAll("button, .state") || (toast().querySelectorAll("button.track")))].map((x) => (x.tagName === "BUTTON" ? "[" + x.textContent + "]" : x.textContent)).join(" ") || "no tracker line") : "no toast") + " | tracker: " + status()); };
+  const press = (sel) => { const b = toast()?.querySelector(sel); if (b) { b.focus(); b.click(); } else lines.push("FIELD (no " + sel + " in the toast)"); };
+  const SUCCESS = '<div class="ashby-application-form-success-container" style="background:#ecfdf5;border:1px solid #10b981"><h2>Success</h2><p>Your application was successfully submitted. We\'ll contact you if there are next steps.</p></div>';
+  try {
+    const job = (n) => "https://jobs.ashbyhq.com/kestrel-labs/0a1b2c3d-1111-4222-8333-44445555666" + n + "/application";
+    // The button, then Undo, then the button again.
+    at(job(1));
+    await window.__runFill();
+    await show("button: after the fill");
+    press("button.track");
+    await show("button: pressed");
+    lines.push("FIELD button: focus = " + (toast()?.activeElement?.textContent || "none"));
+    press("button.undo");
+    await show("button: Undo");
+    lines.push("FIELD button: focus after Undo = " + (toast()?.activeElement?.textContent || "none"));
+    press("button.track");
+    await show("button: pressed again");
+    await show("button: 7 s later still up", 7000);
+    // Submitted already: refilled.
+    STORE.applications[0].submittedAt = "2026-12-01T17:00:00.000Z";
+    await window.__runFill();
+    await show("refill of a submitted job");
+    await chrome.storage.local.set({ applications: [...STORE.applications, { company: "Nimbus", role: "Analyst", url: "https://jobs.ashbyhq.com/nimbus/0a1b2c3d-1111-4222-8333-444455556699", portal: "Ashby", status: "filled", notes: "" }] });
+    await show("refill: another job added");
+    STORE.applications.pop();
+    press("button.undo");
+    await show("refill: Undo");
+    press("button.track");
+    await show("refill: marked again, the first date back");
+    // The page confirms it, on the same address.
+    STORE.applications = [];
+    at(job(2));
+    await window.__runFill();
+    await show("page: after the fill");
+    document.getElementById("submit").click();
+    await show("page: submit clicked, nothing confirmed yet", 3000);
+    document.getElementById("page").innerHTML = SUCCESS;
+    await show("page: the green Success box", 3000);
+    press("button.undo");
+    await show("page: Undo");
+    await show("page: Undo stays (not marked again)", 5000);
+    // Confirmed late: the toast still stays a few seconds after the change.
+    document.getElementById("page").innerHTML = PAGE;
+    STORE.applications = [];
+    at(job(3));
+    await window.__runFill();
+    await sleep(27500);
+    document.getElementById("submit").click();
+    document.getElementById("page").innerHTML = SUCCESS;
+    await show("late: confirmed just before the toast would close", 2300);
+    await show("late: 5 s later still up", 5000);
+    await show("late: closed in the end", 8000);
+    // Options: another status, then deleted.
+    document.getElementById("page").innerHTML = PAGE;
+    STORE.applications = [];
+    at(job(4));
+    await window.__runFill();
+    const save = (fn) => chrome.storage.local.set({ applications: fn(JSON.parse(JSON.stringify(STORE.applications))) });
+    await save((l) => l.map((e) => ({ ...e, status: "submitted", submittedAt: "2026-12-02T17:00:00.000Z" })));
+    await show("Options: set to submitted");
+    await save((l) => l.map((e) => ({ ...e, status: "interviewing" })));
+    await show("Options: set to interviewing");
+    await save(() => []);
+    await show("Options: deleted");
+    lines.push("FIELD listeners after closing = " + (toast().querySelector(".x").click(), onStore.size === window.__other ? "none left" : onStore.size - window.__other + " left"));
+    for (const l of window.__bgLogs || []) if (/tracker/.test(l)) lines.push("BGLOG " + l);
+  } catch (e) { window.__errors.push("run: " + e.stack); }
+  done();
+}, 500);
+</script>
+</body>
+</html>

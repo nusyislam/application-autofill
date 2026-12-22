@@ -4,8 +4,8 @@
 // for Claude.
 //
 // - `AAF.trackFill(stats)` (main.js, end of every fill): adds the job, or updates its last-filled date. Logged
-//   `tracker: added <company> / <role>` / `tracker: updated ...`. Returns { key } while the entry is still "filled", for
-//   the Done toast's "Mark submitted" button.
+//   `tracker: added <company> / <role>` / `tracker: updated ...`. Returns { key, status, submittedAt }, for the
+//   Done toast's "Mark submitted" button or its "submitted" line.
 // - `AAF.watchSubmission()` (main.js, at load): your click on the page's own submit button arms a watch (sessionStorage,
 //   10 minutes, so it survives the page change); the entry is marked submitted only when the page then says so: the
 //   portal's confirmation address, or a sentence like "Thank you for applying" that wasn't there before the click. A click
@@ -76,25 +76,54 @@
   // "Job Application for <role> at <company>" (Greenhouse), "<role> @ <company>" (Ashby), "<company> - <role>" (Lever),
   // "<role> - <company>" (Workable, Rippling, Gem). In the dashed ones the end that is the company the address names is
   // the company, whatever the order.
-  function fromTitle(portal, names) {
+  // `role` = the title read elsewhere: the other end of a dashed title is then the company, and a title with neither is no
+  // source. "<company> | Careers" and "Careers at <company>" name only the company.
+  function fromTitle(portal, names, role = "") {
     const t = tidy(document.title);
     const m = /^job application for (.+) at (.+)$/i.exec(t) || /^(.+) @ (.+)$/.exec(t);
     if (m) return { role: m[1], company: m[2] };
-    const parts = t.split(/\s+[-–—|]\s+/);
+    const own = /^(?:careers|jobs|open positions|work) (?:at|with) (.+)$/i.exec(t);
+    if (own) return { company: own[1] };
+    let parts = t.split(/\s+[-–—|]\s+/);
+    const kept = parts.filter((x) => T.companyOk(x));
+    if (kept.length < parts.length) {
+      if (kept.length === 1 && flat(kept[0]) !== flat(role) && parts.some((x) => /^(company )?(careers?|jobs?)( (page|site|board))?$/i.test(x))) return { company: kept[0] };
+      parts = kept;
+    }
     if (parts.length < 2) return {};
-    const first = { company: parts[0], role: t.slice(parts[0].length).replace(/^\s+[-–—|]\s+/, "") };
+    const join = (x) => x.join(" - ");
+    const first = { company: parts[0], role: join(parts.slice(1)) };
     const end = parts[parts.length - 1];
-    const last = { company: end, role: t.slice(0, t.length - end.length).replace(/\s+[-–—|]\s+$/, "") };
+    const last = { company: end, role: join(parts.slice(0, -1)) };
+    if (role) {
+      if (flat(last.role) === flat(role)) return last;
+      if (flat(first.role) === flat(role)) return first;
+    }
     const exact = (x) => names.some((n) => flat(n) === flat(x));
     const loose = (x) => names.some((n) => AAF.sameCompany?.(n, x));
     for (const is of [exact, loose]) {
       if (is(end)) return last;
       if (is(parts[0])) return first;
     }
+    if (role) return {};
     return portal === "lever" ? first : /^(workable|rippling|gem)$/.test(portal) ? last : {};
   }
-  // The first source that has it: the adapter's reading of the job header, the page's JobPosting JSON-LD, the page title,
-  // the address. A header that shares no word with the role in the address ("My Information") isn't the role.
+  // The company's logo in the page's header: its alt text without "logo". Not a footer's ("Powered by ...").
+  function logoName() {
+    for (const img of document.querySelectorAll("img[alt], svg[aria-label]")) {
+      const alt = tidy(img.getAttribute("alt") || img.getAttribute("aria-label"));
+      const box = img.closest('header, [role="banner"], [class*="logo" i], [id*="logo" i], [data-ui*="logo" i], [data-testid*="logo" i], [data-automation-id*="logo" i]');
+      if (!box || (!/\blogo\b/i.test(alt) && !box.matches('[class*="logo" i], [id*="logo" i], [data-ui*="logo" i], [data-testid*="logo" i], [data-automation-id*="logo" i]')) || img.closest("form, footer, [class*='footer' i]") || !AAF.visible(img)) continue;
+      const name = tidy(alt.replace(/^(the )?(company )?logo (of|for) /i, "").replace(/['’]s (company )?logo$/i, "").replace(/\s*[-|]?\s*\b(company )?logo( image)?$/i, "")).replace(/^(company )?logo$/i, "");
+      if (name && name.length <= 60 && T.companyOk(name) && !/^(image|banner|header|icon|back)\b/i.test(name)) return name;
+    }
+    return "";
+  }
+  // The role: the job header, JSON-LD, the page title, the address. A header that shares no word with the role in the
+  // address ("My Information"), or that is the company the address names, isn't the role.
+  // The company: JSON-LD, the page's own company element (the adapter's, else the header logo), og:site_name, the page
+  // title, the address. Never the role itself, a word like "Careers", or the portal's own name (unless it is the board's);
+  // such a value is logged and the next source is asked.
   function companyAndRole(job) {
     const names = [job.company, ...(AAF.pageCompanies?.() || [])].filter(Boolean);
     let head = {};
@@ -104,14 +133,21 @@
       dbg(`tracker: the job header couldn't be read (${e.message})`);
     }
     const ld = AAF.jobFromLD?.(document) || {};
-    const title = fromTitle(job.portal, names);
     const words = new Set(norm(job.role).split(" ").filter((w) => w.length > 2));
-    const okRole = (s) => s && s.length <= 200 && !NOT_ROLE.test(norm(s)) && (!words.size || norm(s).split(" ").some((w) => words.has(w)));
-    const okCo = (s) => s && s.length <= 100;
-    const pick = (list, ok) => list.map(([from, v]) => [from, tidy(v)]).find(([, v]) => ok(v)) || ["", ""];
-    const known = names[names.length - 1] || "";
-    const [roleFrom, role] = pick([["job header", head.role], ["JSON-LD", ld.title], ["page title", title.role], ["address", job.role]], okRole);
-    const [coFrom, company] = pick([["job header", head.company], ["JSON-LD", ld.company], ["page title", title.company], ["address", job.company], ["page", known.replace(/(^| )\S/g, (c) => c.toUpperCase())]], okCo);
+    const okRole = (s) => s && s.length <= 200 && !NOT_ROLE.test(norm(s)) && (!job.company || flat(s) !== flat(job.company)) && (!words.size || norm(s).split(" ").some((w) => words.has(w)));
+    const pick = (list, ok) => list.map(([from, v]) => [from, tidy(v)]).find(([from, v]) => ok(v, from)) || ["", ""];
+    const known = [["job header", head.role], ["JSON-LD", ld.title]];
+    const title = fromTitle(job.portal, names, pick([...known, ["address", job.role]], okRole)[1]);
+    const [roleFrom, role] = pick([...known, ["page title", title.role], ["address", job.role]], okRole);
+    const portalName = new RegExp(`^(${job.portal}|${norm(T.PORTALS[job.portal] || job.portal)})( (ats|recruiting|hr|hire))?$`);
+    const okCo = (s, from) => {
+      if (!s) return false;
+      const why = s.length > 100 ? "too long" : !T.companyOk(s) ? "a generic word" : !T.companyOk(s, role, ld.title) ? "the role title" : job.portal && portalName.test(norm(s)) && flat(s) !== flat(job.company) ? "the portal's own name" : "";
+      if (why) dbg(`tracker: company "${s.slice(0, 60)}" from the ${from} not used (${why})`);
+      return !why;
+    };
+    const site = document.querySelector('meta[property="og:site_name"], meta[name="og:site_name"]')?.content;
+    const [coFrom, company] = pick([["JSON-LD", ld.company], ["page's company element", head.company || logoName()], ["og:site_name", site], ["page title", title.company], ["address", job.company], ["page", (names[names.length - 1] || "").replace(/(^| )\S/g, (c) => c.toUpperCase())]], okCo);
     return { role, company, roleFrom, coFrom };
   }
 
@@ -138,7 +174,7 @@
         if (!m.company) dbg("tracker: company not found on this page, left blank");
         dbg(`tracker: added ${T.label(r.entry)} (${[m.coFrom && `company from the ${m.coFrom}`, m.roleFrom && `role from the ${m.roleFrom}`, r.entry.portal].filter(Boolean).join(", ")})`);
       } else dbg(`tracker: updated ${T.label(r.entry)} (last filled ${T.dayOf(r.entry.lastFilledAt)}; status ${r.entry.status})`);
-      return r.entry.status === "filled" ? { key: job.key } : null;
+      return { key: job.key, status: r.entry.status, submittedAt: r.entry.submittedAt };
     } catch (e) {
       dbg(`tracker: failed: ${e.message}`); // never in the way of the fill's own result
       return null;
@@ -192,7 +228,7 @@
     const why = confirmed(a);
     if (!why) return false;
     saving = true;
-    const r = await send({ type: "TRACK_SUBMIT", key: a.key });
+    const r = await send({ type: "TRACK_SUBMIT", key: a.key, by: "page" });
     saving = false;
     if (!r || r.error) return false; // not saved (the worker was restarting): the next check tries again
     put(ARMED, null);
@@ -215,7 +251,34 @@
     if (!(was?.key === job.key && was.doc === docId)) dbg("tracker: you clicked submit; it's marked submitted only if a confirmation page follows");
     poll();
   }
+  // A portal whose job page itself says you applied (the adapter's `appliedShown()`: YC's apply button turns into an
+  // inactive "Applied" once the note is sent). Seen on two checks in a row on the same job's address (the site changes
+  // pages without a reload), a tracked job still "filled" becomes submitted; once per job and page load, so an Undo stays.
+  // Never adds a job.
+  const appliedDone = new Set();
+  const wasOff = new Set();
+  let appliedOn = "";
+  async function checkApplied() {
+    const key = here()?.key;
+    if (!key || appliedDone.has(key)) return;
+    if (!AAF.adapter.appliedShown()) {
+      appliedOn = "";
+      wasOff.add(key);
+      return;
+    }
+    if (appliedOn !== key) return void (appliedOn = key);
+    appliedDone.add(key);
+    const says = `${T.PORTALS[AAF.adapter.name].split(" ")[0]} shows Applied${wasOff.has(key) ? "" : " (already when this page opened)"}`;
+    const st = await send({ type: "TRACK_STATUS", key });
+    const r = st?.status === "filled" ? await send({ type: "TRACK_SUBMIT", key, by: "page" }) : null;
+    if (!st || st.error || (st.status === "filled" && (!r || r.error))) return void appliedDone.delete(key); // the worker was restarting: the next check tries again
+    if (r?.entry) dbg(`tracker: ${says}: ${T.label(r.entry)} marked submitted`);
+    else dbg(`tracker: ${says}; ${st.status ? `this job already is ${st.status}` : "this job isn't in the tracker (never filled here): nothing added"}`);
+  }
   function watchSubmission() {
+    if (AAF.adapter.appliedShown) {
+      const every = setInterval(() => (AAF.alive() ? checkApplied() : clearInterval(every)), 1500);
+    }
     const trusted = (e) => AAF.trustedEvent(e);
     document.addEventListener("click", (e) => { if (trusted(e) && AAF.isSubmitControl(e.target)) arm(e.target); }, true);
     document.addEventListener("submit", (e) => { if (trusted(e)) arm(e.submitter); }, true);

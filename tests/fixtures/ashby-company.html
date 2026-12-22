@@ -1,0 +1,93 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>AI Engineer</title>
+<!-- The tracker's company, source 2: the header logo's alt text; a logo that names nothing or only the page is skipped (fake data). -->
+<script>
+window.__logs = [];
+window.__errors = [];
+const origLog = console.log;
+console.log = (...a) => {
+  if (a[0] === "[autofill]") window.__logs.push(a.slice(1).map((x) => (typeof x === "string" ? x : JSON.stringify(x))).join(" "));
+  origLog(...a);
+};
+window.addEventListener("error", (e) => window.__errors.push("error: " + e.message + " @ " + (e.filename || "").split("/").pop() + ":" + e.lineno));
+window.addEventListener("unhandledrejection", (e) => window.__errors.push("rejection: " + (e.reason && e.reason.stack || e.reason)));
+const STORE = {
+  profile: { firstName: "Test", lastName: "Applicant", email: "test@example.com", answers: { workAuth: "Yes" }, eeo: {}, api: {} },
+  settings: { useAI: false, learn: true, drafts: false },
+  learned: [],
+};
+let onMsg = null;
+window.chrome = {
+  storage: {
+    local: {
+      get: async (keys) => {
+        const ks = typeof keys === "string" ? [keys] : Array.isArray(keys) ? keys : Object.keys(keys || {});
+        const out = {};
+        for (const k of ks) if (STORE[k] !== undefined) out[k] = JSON.parse(JSON.stringify(STORE[k]));
+        return out;
+      },
+      set: async (o) => void Object.assign(STORE, JSON.parse(JSON.stringify(o))),
+    },
+    onChanged: { addListener: () => {} },
+  },
+  runtime: { id: "test-extension", onMessage: { addListener: (fn) => (onMsg = fn) }, sendMessage: async (m) => (/^TRACK_/.test(m.type) ? undefined : {}) }, // no worker yet: no reply
+};
+window.__runFill = () => new Promise((res) => onMsg({ type: "FILL" }, {}, res));
+</script>
+</head>
+<body>
+
+<div class="ashby-application-form-container"><h1>AI Engineer</h1></div>
+<pre id="out"></pre>
+<!--SCRIPTS-->
+<!--BACKGROUND-->
+<script>
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const lines = [];
+const flush = (what) => { for (const l of window.__logs.splice(0)) if (/tracker/.test(l)) lines.push("LOG " + what + ": " + l); };
+// Every entry the tracker holds now.
+const entries = (what) => {
+  const a = STORE.applications || [];
+  lines.push("FIELD " + what + ": entries = " + a.length);
+  a.forEach((e, i) => lines.push("FIELD " + what + ": #" + (i + 1) + " = " + [e.company, e.role, e.portal, e.url, e.status, "submitted date " + (e.submittedAt ? "set" : "none"), e.lastFilledAt > e.filledAt ? "filled again later" : "filled once"].join(" | ")));
+};
+const at = (url) => (window.AAF_TEST_URL = url);
+const fill = async (what) => { for (const i of document.querySelectorAll("form input[type=text], .ff input[type=text]")) i.value = ""; const r = await window.__runFill(); if (r && r.error) lines.push("ERR " + r.error); await sleep(50); flush(what); entries(what); };
+const click = async (el, what, ms = 5000) => { el.click(); await sleep(ms); flush(what); entries(what); };
+const toast = () => document.getElementById("aaf-done-toast")?.shadowRoot;
+const done = () => (document.getElementById("out").textContent = "@@BEGIN\n" + [...lines, ...window.__errors.map((e) => "ERR " + e)].join("\n") + "\n@@END");
+setTimeout(async () => {
+  window.AAF_TEST_TRUSTED_EVENTS = true; // fixtures can't make trusted events
+  // One page of the portal: its address, title, head and header; the tracker's own call, as after a fill.
+  const head = document.createElement("div");
+  document.body.prepend(head);
+  const extra = [];
+  const page = async (what, url, title, { ld, site, header = "" } = {}) => {
+    at(url);
+    document.title = title;
+    head.innerHTML = header;
+    for (const x of extra.splice(0)) x.remove();
+    if (ld) { const s = document.createElement("script"); s.type = "application/ld+json"; s.textContent = JSON.stringify({ "@type": "JobPosting", title: "AI Engineer", hiringOrganization: { name: ld } }); extra.push(s); }
+    if (site) { const m = document.createElement("meta"); m.setAttribute("property", "og:site_name"); m.content = site; extra.push(m); }
+    document.head.append(...extra);
+    STORE.applications = [];
+    await AAF.trackFill({ filled: 1, kept: 0 });
+    flush(what);
+    const e = (STORE.applications || [])[0] || {};
+    lines.push("FIELD " + what + ": = " + e.company + " | " + e.role);
+  };
+  const LOGO = (alt) => '<header><img class="logo" alt="' + alt + '" width="80" height="20" src="data:image/gif;base64,R0lGODlhAQABAAAAACw="></header>';
+  try {
+    const job = "https://jobs.ashbyhq.com/kestrelhq/0a1b2c3d-1111-4222-8333-444455556666/application";
+    await page("logo", job, "AI Engineer @ Kestrel Title", { site: "Kestrel Site", header: LOGO("Kestrel Labs Logo") });
+    await page("logo saying only Careers: og:site_name", job, "AI Engineer @ Kestrel Title", { site: "Kestrel Site", header: LOGO("Careers logo") });
+    await page("a footer's Powered by logo isn't the company", job, "AI Engineer @ Kestrel Title", { header: '<footer><img class="logo" alt="Ashby logo" width="80" height="20"></footer>' });
+  } catch (e) { window.__errors.push("run: " + e.stack); }
+  done();
+}, 500);
+</script>
+</body>
+</html>

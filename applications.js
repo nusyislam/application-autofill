@@ -10,6 +10,7 @@
   let list = [];
   let deleted = [];
   let sort = { by: "filledAt", dir: -1 };
+  let openNote = ""; // the key of the row whose notes box is open
   const plural = (n) => `${n} application${n === 1 ? "" : "s"}`;
   const cap = (s) => s.charAt(0).toUpperCase() + s.slice(1);
   const el = (tag, props = {}, ...kids) => {
@@ -40,14 +41,41 @@
     const st = $("#appFilter").value;
     return sorted(list.filter((e) => (!st || e.status === st) && words.every((w) => T.norm(`${e.company} ${e.role} ${e.portal} ${e.notes}`).includes(w) || String(e.url).toLowerCase().includes(w))));
   }
+  // A note on one line, for the row's preview.
+  const PREVIEW = 60;
+  const short = (s) => {
+    const t = [...s.replace(/\s+/g, " ").trim()];
+    return t.length > PREVIEW ? `${t.slice(0, PREVIEW - 1).join("").trimEnd()}\u2026` : t.join("");
+  };
+  // Opens a row's notes box (closing any other), or closes it. What was typed is saved either way.
+  function toggleNote(key) {
+    for (const e of list) if (typing.has(T.keyOf(e))) e.notes = typing.get(T.keyOf(e));
+    openNote = openNote === key ? "" : key;
+    render();
+    const box = control(openNote ? "notes" : "note", key);
+    box?.focus({ preventScroll: !openNote });
+    if (openNote) box?.setSelectionRange(box.value.length, box.value.length);
+    saveNotes();
+  }
+  const control = (act, key) => [...document.querySelectorAll(`#appTable [data-act="${act}"]`)].find((x) => x.dataset.key === key);
+  // A redraw waits while you type in a notes box (it would lose the cursor) or hold a button down (it would lose the click).
+  let held = false;
+  let waiting = false;
+  const redraw = () => ((waiting = held || document.activeElement?.dataset?.act === "notes") ? undefined : render());
+  const flush = () => setTimeout(() => waiting && redraw());
+  $("#appTable").addEventListener("pointerdown", (e) => (held = !!e.target.closest("button, a")));
+  for (const t of ["pointerup", "pointercancel"]) document.addEventListener(t, () => ((held = false), flush()), true);
+  $("#appTable").addEventListener("focusout", flush);
+
   function render() {
+    waiting = false;
     // Keep the keyboard focus on the same control of the same row (a status change redraws the table).
     const at = document.activeElement?.closest?.("#appTable") ? { ...document.activeElement.dataset } : null;
     const rows = shown();
     const head = el("tr");
     for (const [k, text] of COLS) {
       const on = sort.by === k;
-      const th = el("th", { scope: "col" }, el("button", { type: "button", data: { act: "sort", key: k } }, text, el("span", { textContent: on ? (sort.dir > 0 ? " \u25B2" : " \u25BC") : "", ariaHidden: "true" })));
+      const th = el("th", { scope: "col", className: /^(company|role)$/.test(k) ? "" : "fit" }, el("button", { type: "button", data: { act: "sort", key: k } }, text, el("span", { textContent: on ? (sort.dir > 0 ? " \u25B2" : " \u25BC") : "", ariaHidden: "true" })));
       if (on) th.setAttribute("aria-sort", sort.dir > 0 ? "ascending" : "descending");
       th.firstChild.addEventListener("click", () => {
         sort = on ? { by: k, dir: -sort.dir } : { by: k, dir: /At$/.test(k) ? -1 : 1 };
@@ -55,36 +83,51 @@
       });
       head.append(th);
     }
-    head.append(el("th", { scope: "col" }, el("span", { className: "sr", textContent: "Delete" })));
+    head.append(el("th", { scope: "col", className: "fit" }, el("span", { className: "sr", textContent: "Actions" })));
     const body = el("tbody");
-    for (const e of rows) {
+    for (const [i, e] of rows.entries()) {
       const key = T.keyOf(e);
       const name = T.label(e);
       const status = el("select", { ariaLabel: `Status of ${name}`, data: { act: "status", key } }, ...T.STATUSES.map((s) => new Option(cap(s), s, false, s === e.status)));
       status.addEventListener("change", () => edit(key, (x) => T.setStatus(x, status.value)));
       const del = el("button", { type: "button", className: "app-del", textContent: "Delete", ariaLabel: `Delete ${name}`, data: { act: "del", key } });
       del.addEventListener("click", () => remove([key]));
-      const link = e.url && T.jobUrl(e.url) ? el("a", { href: e.url, target: "_blank", rel: "noopener noreferrer", textContent: "Open", ariaLabel: `Open the job page of ${name}` }) : "";
+      const open = openNote === key;
+      const has = !!e.notes.trim();
+      const note = el("button", { type: "button", className: "app-note", data: { act: "note", key } });
+      const nameNote = (on) => note.replaceChildren(on ? "Note" : "+ Note", on ? el("span", { className: "dot", ariaHidden: "true" }) : "", el("span", { className: "sr", textContent: ` on ${name}` }));
+      nameNote(has);
+      note.setAttribute("aria-expanded", String(open));
+      note.setAttribute("aria-controls", `appNote${i}`);
+      note.addEventListener("click", () => toggleNote(key));
+      const link = e.url && T.jobUrl(e.url) ? el("a", { href: e.url, target: "_blank", rel: "noopener noreferrer", ariaLabel: `Open the job page of ${name}` }, el("span", { textContent: "\u2197 ", ariaHidden: "true" }), "Open") : "";
       const day = (v) => (v ? el("time", { dateTime: T.dayOf(v), textContent: T.dayOf(v) }) : "");
-      const filled = el("td", { className: "day" }, day(e.filledAt));
+      const filled = el("td", { className: "fit" }, day(e.filledAt));
       if (T.dayOf(e.lastFilledAt) !== T.dayOf(e.filledAt)) filled.title = `Last filled ${T.dayOf(e.lastFilledAt)}`;
       body.append(el("tr", { className: "app", data: { key } },
         el("td", {}, e.company || el("span", { className: "status", textContent: "(not found)" })), el("td", {}, e.role || el("span", { className: "status", textContent: "(not found)" })),
-        el("td", { textContent: e.portal }), filled, el("td", { className: "day" }, day(e.submittedAt)), el("td", {}, status), el("td", {}, link), el("td", {}, del)));
-      const notes = el("textarea", { value: e.notes, rows: 1, placeholder: "Notes (optional)", ariaLabel: `Notes on ${name}`, maxLength: 5000, data: { act: "notes", key } });
+        el("td", { className: "fit", textContent: e.portal }), filled, el("td", { className: "fit" }, day(e.submittedAt)), el("td", { className: "fit" }, status), el("td", { className: "fit" }, link), el("td", { className: "fit" }, el("div", { className: "app-acts" }, note, del))));
+      if (has && !open) body.append(el("tr", { className: "app-preview" }, el("td"), el("td", { colSpan: COLS.length }, el("div", { textContent: short(e.notes) }))));
+      const notes = el("textarea", { value: e.notes, rows: 2, placeholder: "Notes (optional)", ariaLabel: `Notes on ${name}`, maxLength: 5000, data: { act: "notes", key } });
       notes.addEventListener("input", () => {
         typing.set(key, notes.value);
+        nameNote(!!notes.value.trim());
         clearTimeout(noteTimer);
         noteTimer = setTimeout(saveNotes, 600);
       });
       notes.addEventListener("change", saveNotes);
-      body.append(el("tr", { className: "app-notes" }, el("td", { colSpan: COLS.length + 1 }, notes)));
+      for (const x of [note, notes]) x.addEventListener("keydown", (ev) => {
+        if (ev.key !== "Escape" || ev.isComposing || openNote !== key) return;
+        ev.preventDefault();
+        toggleNote(key);
+      });
+      body.append(el("tr", { className: "app-notes", id: `appNote${i}`, hidden: !open }, el("td", { colSpan: COLS.length + 1 }, notes)));
     }
     if (!rows.length) body.append(el("tr", {}, el("td", { colSpan: COLS.length + 1, className: "hint", textContent: list.length ? "No application matches." : "None yet. Filling an application adds it here." })));
     $("#appTable").replaceChildren(el("thead", {}, head), body);
     $("#appCount").textContent = rows.length === list.length ? plural(list.length) : `${rows.length} of ${plural(list.length)}`;
     $("#appDeleteAll").disabled = $("#appCsvOut").disabled = !list.length;
-    if (at?.act) [...document.querySelectorAll(`#appTable [data-act="${at.act}"]`)].find((x) => x.dataset.key === at.key)?.focus({ preventScroll: true });
+    if (at?.act) control(at.act, at.key)?.focus({ preventScroll: true });
   }
   function renderDel() {
     $("#appDeletedBox").hidden = !deleted.length;
@@ -107,10 +150,7 @@
     deleted = T.pruneDeleted(s.applicationsDeleted);
     // Notes being typed stay as typed.
     for (const e of list) if (typing.has(T.keyOf(e))) e.notes = typing.get(T.keyOf(e));
-    // A redraw under the cursor would lose the selection; the table is redrawn once you leave the box.
-    if (document.activeElement?.closest?.("#appTable")?.contains(document.activeElement) && document.activeElement.dataset.act === "notes") {
-      document.activeElement.addEventListener("blur", () => setTimeout(render), { once: true });
-    } else render();
+    redraw();
     renderDel();
   }
   async function write(fn) {
@@ -138,6 +178,7 @@
   // ---- delete, undo, restore
   async function remove(keys, reason = "deleted by you") {
     await saveNotes();
+    if (keys.includes(openNote)) openNote = "";
     const now = Date.now();
     const gone = await write((s) => {
       const out = s.list.filter((x) => keys.includes(T.keyOf(x))).map((x) => ({ ...x, deletedAt: now, reason }));

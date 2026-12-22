@@ -84,7 +84,11 @@ const again = T.recordFill(list, { company: "Acme Inc", role: "Other title", url
 eq("a refill changes the last-filled day only", [again.added, list.length, list[0].company, list[0].role, T.dayOf(list[0].filledAt), T.dayOf(list[0].lastFilledAt), list[0].status], [false, 1, "Acme", "Data Engineer", "2026-11-01", "2026-11-05", "filled"]);
 T.markSubmitted(list, T.keyOf({ url: GH }), day(6));
 eq("submitted", [list[0].status, T.dayOf(list[0].submittedAt)], ["submitted", "2026-11-06"]);
+eq("Undo: back to filled, no date", [T.undoSubmitted(list, T.keyOf({ url: GH })).changed, list[0].status, list[0].submittedAt], [true, "filled", ""]);
+T.markSubmitted(list, T.keyOf({ url: GH }), day(6));
 list[0] = T.setStatus(list[0], "interviewing", day(7));
+eq("Undo never takes a later status back", [T.undoSubmitted(list, T.keyOf({ url: GH })).changed, list[0].status], [false, "interviewing"]);
+check("Undo with no entry: null", T.undoSubmitted(list, "greenhouse/9") === null);
 T.markSubmitted(list, T.keyOf({ url: GH }), day(8));
 eq("a later status is never taken back", [list[0].status, T.dayOf(list[0].submittedAt)], ["interviewing", "2026-11-06"]);
 eq("back to filled clears the submitted date", T.setStatus(list[0], "filled").submittedAt, "");
@@ -156,6 +160,20 @@ for (const [what, t] of [["empty", ""], ["another file", "a,b\n1,2\n"], ["an unc
   check(`refused with a reason: ${what}`, !!msg);
 }
 
+// --- the company an address names, and entries whose company is their role
+const co = (u) => T.jobUrl(u)?.company;
+const ID = "0a1b2c3d-1111-4222-8333-444455556666";
+eq("board slugs as names", [`https://ats.rippling.com/acme-labs-inc/jobs/${ID}/apply?jobBoardSlug=acme-labs-inc`, `https://ats.rippling.com/en-GB/acme-labs/jobs/${ID}`, `https://jobs.ashbyhq.com/acme%20labs/${ID}`, `https://jobs.lever.co/acme-llc/${ID}`, "https://boards.greenhouse.io/acme-ltd/jobs/1", "https://apply.workable.com/acme-trading-co/j/AB12/", "https://jobs.gem.com/acme-co-inc/x1", "https://acme-inc.wd5.myworkdayjobs.com/en-US/Careers/job/NYC/Data_R-1", "https://jobs.gem.com/costco/x1", "https://jobs.gem.com/co/x1"].map(co), ["Acme Labs", "Acme Labs", "Acme Labs", "Acme", "Acme", "Acme Trading", "Acme", "Acme", "Costco", "Co"]);
+eq("never a company", ["", "Careers", "JOBS", "Apply", "Confirmation", "ai  engineer"].map((c) => T.companyOk(c, "AI Engineer")), Array(6).fill(false));
+eq("a company", ["Acme", "Jobs For Good", "Apply Digital"].map((c) => T.companyOk(c, "AI Engineer")), [true, true, true]);
+const wrong = [
+  { company: "ai engineer", role: "AI Engineer", url: `https://ats.rippling.com/acme-labs-inc/jobs/${ID}`, notes: "mine", status: "offer" },
+  { company: "AI Engineer", role: "AI Engineer", url: "https://boards.greenhouse.io/embed/job_app?token=1" },
+  { company: "Acme", role: "AI Engineer", url: `https://ats.rippling.com/other/jobs/${ID}` },
+  { company: "", role: "", url: `https://ats.rippling.com/other/jobs/${ID}` },
+];
+eq("repairs only those, from the address", [T.repairCompanies(wrong).map((r) => r.to), wrong.map((e) => e.company), wrong[0].notes, wrong[0].status], [["Acme Labs", ""], ["Acme Labs", "AI Engineer", "Acme", ""], "mine", "offer"]);
+eq("a second start repairs nothing", T.repairCompanies(wrong).filter((r) => r.to).length, 0);
 // --- two changes at once keep both
 (async () => {
   let store = {};

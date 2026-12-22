@@ -1,5 +1,7 @@
 // Handles Claude API calls for application questions the content script can't answer from rules.
 
+// What last marked a tracked job submitted ("button" / "page"), for the toast that is on screen; never stored.
+const trackBy = new Map();
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   // An unthrottled timer for content scripts in hidden tabs (shared/core.js delay()): this worker's
   // timers don't depend on the tab's visibility, and the answer reaches the tab as a message.
@@ -121,12 +123,33 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   }
   // The application tracker (chrome.storage.local only): a fill adds the job or updates its last-filled date; "Mark
   // submitted" and a confirmation page after your submit click mark an existing entry.
-  if (msg?.type === "TRACK_FILL" || msg?.type === "TRACK_SUBMIT") {
+  if (msg?.type === "TRACK_FILL" || msg?.type === "TRACK_SUBMIT" || msg?.type === "TRACK_UNDO") {
     const T = globalThis.AAF_TRACK;
-    T.change((s) => (msg.type === "TRACK_FILL" ? T.recordFill(s.list, msg.entry) : T.markSubmitted(s.list, msg.key)))
+    const by = msg.by === "page" ? "page" : "button";
+    T.change((s) => {
+      if (msg.type === "TRACK_FILL") return T.recordFill(s.list, msg.entry);
+      if (msg.type === "TRACK_UNDO") return trackBy.delete(msg.key), T.undoSubmitted(s.list, msg.key);
+      const r = T.markSubmitted(s.list, msg.key, Date.parse(msg.at || "") || Date.now());
+      if (r?.changed) trackBy.set(msg.key, { by, at: r.entry.submittedAt }); // before the list is saved: the toast asks as soon as it changes
+      return r;
+    })
       .then((r) => {
-        if (r?.entry && (r.added || r.changed)) console.info(`[autofill] tracker: ${r.added ? "added" : "submitted"} ${T.label(r.entry)}`);
+        const what = msg.type === "TRACK_UNDO" ? "Undo in the toast, back to filled:" : r?.added ? "added" : `submitted (${by === "page" ? "the page confirmed it" : "Mark submitted button"}):`;
+        if (r?.entry && (r.added || r.changed)) console.info(`[autofill] tracker: ${what} ${T.label(r.entry)}`);
         sendResponse(r || {}); // {} = no such entry
+      })
+      .catch((e) => sendResponse({ error: e.message }));
+    return true;
+  }
+  // The Done toast asks this whenever the list changes: the entry's status, and what set it when it was one of the above.
+  if (msg?.type === "TRACK_STATUS") {
+    const T = globalThis.AAF_TRACK;
+    chrome.storage.local
+      .get("applications")
+      .then((s) => {
+        const e = (Array.isArray(s.applications) ? s.applications : []).find((x) => T.keyOf(x) === msg.key);
+        const how = trackBy.get(msg.key);
+        sendResponse(e ? { status: e.status, submittedAt: e.submittedAt, by: how && how.at === e.submittedAt ? how.by : "" } : { status: "" });
       })
       .catch((e) => sendResponse({ error: e.message }));
     return true;
@@ -1075,5 +1098,17 @@ async function cleanClassCaches() {
   }
   return dropped;
 }
+// Tracked applications whose company is their role get the company their saved address names (shared/trackrules.js).
+async function repairTracked() {
+  const T = globalThis.AAF_TRACK;
+  const s = await chrome.storage.local.get(["applications", "applicationsDeleted"]);
+  const seen = [s.applications, s.applicationsDeleted].flatMap((l) => (Array.isArray(l) ? T.repairCompanies(l.filter(Boolean)) : []));
+  for (const r of seen) if (!r.to) console.log(`[autofill] tracker: company "${r.from}" is the same as the role, and the address names no company; left as it is: ${r.entry.url || "(no address)"}`);
+  if (!seen.some((r) => r.to)) return 0;
+  const done = (await T.change((x) => [...T.repairCompanies(x.list), ...T.repairCompanies(x.deleted)])).filter((r) => r.to);
+  for (const r of done) console.log(`[autofill] tracker: company fixed on start: "${r.from}" (the same as the role) -> "${r.to}" (from the address): ${r.entry.url}`);
+  return done.length;
+}
 purgeLearned();
+repairTracked().catch((e) => console.warn(`[autofill] tracker: the company check failed: ${e.message}`));
 cleanClassCaches().catch(() => {});

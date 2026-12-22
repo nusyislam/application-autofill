@@ -69,18 +69,31 @@
   td.del-actions{width:1%}
   .stack{display:flex;flex-direction:column;gap:4px;width:max-content}
   .stack button{width:100%;white-space:nowrap}
-  /* Applications (applications.js): sortable headers, two rows per job (the second holds its notes). */
+  /* Applications (applications.js): sortable headers; under a job's row, its note: a one-line preview, or the box while it is open. */
   .app-tools{display:grid;grid-template-columns:1fr auto auto;gap:10px 14px;align-items:end;margin:0 0 10px}
-  .app-scroll{overflow-x:auto}
+  .app-scroll{overflow-x:auto;position:relative}
   #appTable th{text-align:left;padding:0 4px 4px;white-space:nowrap}
   #appTable th button{border:0;background:none;padding:2px 0;font-size:12px;font-weight:600;color:var(--label)}
-  #appTable td{overflow-wrap:anywhere}
-  #appTable td.day{white-space:nowrap}
+  /* Every column but Company and Role stays on one line and only as wide as its content; those two share the rest and wrap
+     between words, never inside one (a window too narrow for that scrolls the table sideways). */
+  #appTable .fit{width:1%;white-space:nowrap}
+  #appTable .app > td{padding-right:10px}
+  #appTable .app > td:last-child{padding-right:4px}
   #appTable .app > td{padding-top:8px}
-  #appTable .app-notes > td{border-top:0;padding-top:0}
-  #appTable .app-notes textarea{min-height:0;height:auto;field-sizing:content;max-height:30vh;font-size:12px;padding:5px 8px;resize:none}
+  #appTable .app-notes > td,#appTable .app-preview > td{border-top:0;padding-top:0}
+  #appTable .app-preview > td + td{max-width:0}
+  #appTable .app-preview div{margin-top:-6px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px;color:var(--mut)}
+  #appTable .app-acts{display:flex;gap:12px;justify-content:flex-end;white-space:nowrap}
+  #appTable .app-note{border:0;background:none;color:var(--accent);padding:2px 0;font-size:12px}
+  #appTable .app-note .dot{display:inline-block;width:6px;height:6px;margin-left:5px;border-radius:50%;background:currentColor;vertical-align:middle}
+  #appTable .app-notes textarea{min-height:46px;height:auto;field-sizing:content;max-height:30vh;font-size:12px;padding:5px 8px;resize:none}
   #appTable .app-del{border:0;background:none;color:var(--red);padding:2px 0;font-size:12px}
   #appTable select{padding:4px 6px}
+  @media (max-width:899.98px){
+    #appTable{font-size:12px}
+    #appTable .app > td{padding-right:5px}
+    #appTable .app-acts{flex-direction:column;gap:2px;align-items:flex-end}
+  }
   #csvList{max-height:40vh;overflow-y:auto;margin:0 0 16px;padding-left:18px;font-size:13px}
   .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
   .bar{position:fixed;left:0;right:0;bottom:0;background:var(--surface);border-top:1px solid var(--b);padding:12px 16px}

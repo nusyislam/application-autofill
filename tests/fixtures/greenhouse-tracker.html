@@ -75,7 +75,7 @@ setTimeout(async () => {
     await fill("refill");
     const b = toast()?.querySelector("button.track");
     lines.push("FIELD toast button = " + (b ? b.textContent : "(none)"));
-    if (b) { b.click(); await sleep(300); lines.push("FIELD toast button after the click = " + b.textContent); }
+    if (b) { b.click(); await sleep(300); lines.push("FIELD toast after the click = " + ((toast()?.querySelector(".tracker") || b).textContent)); }
     flush("Mark submitted"); entries("Mark submitted");
     await fill("fill after submitting");
     lines.push("FIELD toast button once submitted = " + (toast()?.querySelector("button.track") ? "shown" : "(none)"));

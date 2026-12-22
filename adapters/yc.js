@@ -152,6 +152,23 @@
     return { role: j.title, company: j.company || (dialog() && dialogInfo(dialog()).company) };
   };
 
+  // The job page's own apply button reads "Applied" and is off (a real capture: <a class="company-action ...
+  // pointer-events-none ...">Applied</a>, no `disabled`), for the application tracker. Its own = the first Apply / Applied
+  // control after the job's title, never one on another job's card. Not while the apply dialog is open.
+  function appliedShown() {
+    const id = (new URL(globalThis.AAF_TEST_URL || location.href).pathname.match(/\/jobs\/([^/]+)/) || [])[1];
+    if (!id || dialog()) return false;
+    const h1 = document.querySelector("h1");
+    const otherJob = (el) => {
+      for (let p = el.parentElement; p && p !== document.body && !(h1 && p.contains(h1)); p = p.parentElement)
+        if ([...p.querySelectorAll('a[href*="/jobs/"]')].some((a) => ((a.getAttribute("href") || "").match(/\/jobs\/([^/?#]+)/) || [, id])[1] !== id)) return true;
+      return false;
+    };
+    const all = [...document.querySelectorAll('a, button, [role="button"]')].filter((el) => /^(apply( now)?|applied)$/i.test(text(el)) && !el.closest(DIALOG) && AAF.visible(el) && !otherJob(el));
+    const own = all.find((el) => h1 && h1.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING) || all[0];
+    return !!own && /^applied$/i.test(text(own)) && (own.disabled || own.getAttribute("aria-disabled") === "true" || own.classList.contains("pointer-events-none") || getComputedStyle(own).pointerEvents === "none");
+  }
+
   // ------------------------------------------------------------- the note
   const noDashes = (s) => String(s).replace(/\s*—\s*/g, ", ").replace(/\s*–\s*/g, "-").replace(/,\s*,/g, ",");
   async function draftNote(p, stats) {
@@ -277,6 +294,7 @@
     watchUserAnswers: () => {}, // nothing on WaaS is learned
     jobInfo,
     jobMeta,
+    appliedShown,
     formText: () => "", // the note's own ban check is above (the dialog's "AI-assisted tools" line is no ban)
     closePopups: () => {}, // never close the dialog
     rootInfo: () => (dialog() ? "<the apply dialog>" : "<no apply dialog>"),

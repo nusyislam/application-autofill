@@ -56,12 +56,15 @@
     app("Fernhollow", "Platform Engineer", "Workable", "https://apply.workable.com/fernhollow/j/AB12CD34EF/", "2026-12-16", "offer", "2026-12-16", "Reply by Friday"),
   ];
   const withApps = () => ({ ...full(), applications: structuredClone(APPS) });
+  // Long names and the longest portal name, for the layout.
+  const wide = () => ({ ...withApps(), applications: [...structuredClone(APPS), app("Harbor Marine International", "Senior Software Engineer, Infrastructure and Reliability", "YC Work at a Startup", "https://www.workatastartup.com/jobs/90001", "2026-12-18")] });
   const SEEDS = {
     apps: withApps(),
     "apps-csv": withApps(),
     "apps-backup": withApps(),
     "apps-empty": full(),
-    "apps-view": withApps(),
+    "apps-view": wide(),
+    "apps-narrow": wide(),
     empty: {},
     filled: { profile: structuredClone(FILLED), resumeFile: RESUME },
     // Only the API settings saved (what Clear leaves): still an empty profile.
@@ -144,7 +147,7 @@
   };
   // Headless virtual time runs on while a real lock is being granted, so only the real-time scenario uses navigator.locks
   // (the tracker then falls back to its own queue).
-  if (scenario !== "apps-view") Object.defineProperty(navigator, "locks", { value: undefined });
+  if (!/^apps-(view|narrow)$/.test(scenario)) Object.defineProperty(navigator, "locks", { value: undefined });
   const changeListeners = [];
   window.__messages = JSON.parse(sessionStorage.getItem("__aafMessages") || "[]");
   const sendMessage = async (msg) => {

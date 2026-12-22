@@ -80,7 +80,7 @@ function Build-Page($fixture, $tree, $adapter, $dest) {
   // LEARN_SAVE and the application tracker's messages always go to this background, whatever the fixture's own
   // sendMessage stub does with them.
   const pageSend = window.chrome.runtime.sendMessage;
-  window.chrome.runtime.sendMessage = (msg, ...rest) => (msg && /^(LEARN_SAVE|TRACK_FILL|TRACK_SUBMIT)$/.test(msg.type) ? window.__bgSend(msg) : pageSend(msg, ...rest));
+  window.chrome.runtime.sendMessage = (msg, ...rest) => (msg && /^(LEARN_SAVE|TRACK_[A-Z]+)$/.test(msg.type) ? window.__bgSend(msg) : pageSend(msg, ...rest));
   window.__bgSend = (msg) => new Promise((res) => {
     let done = false;
     const reply = (r) => { if (!done) { done = true; res(r); } };

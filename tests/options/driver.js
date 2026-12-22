@@ -111,6 +111,27 @@
   };
   const settle = () => wait(300);
 
+  // The Applications table: no word broken over two lines anywhere; everything but Company and Role on one line.
+  function appLayout() {
+    const lines = (n, from, to) => { const r = document.createRange(); r.setStart(n, from); r.setEnd(n, to); return new Set([...r.getClientRects()].filter((x) => x.width).map((x) => Math.round(x.top))).size; };
+    const broken = [];
+    const wrapped = [];
+    for (const td of document.querySelectorAll("#appTable tr.app > td, #appTable th")) {
+      const w = document.createTreeWalker(td, NodeFilter.SHOW_TEXT);
+      for (let n; (n = w.nextNode()); ) {
+        if (n.parentElement.closest(".sr, select")) continue;
+        for (const m of n.data.matchAll(/\S+/g)) if (lines(n, m.index, m.index + m[0].length) > 1) broken.push(m[0]);
+        if (td.classList.contains("fit") && lines(n, 0, n.length) > 1) wrapped.push(n.data);
+      }
+    }
+    check("no word is broken over two lines", !broken.length, broken.join(", "));
+    const one = [...document.querySelectorAll("#appTable tr.app > td")].filter((td) => td.cellIndex > 1);
+    check("Portal, dates, Status, the link and the actions each stay on one line", !wrapped.length && one.length === 36 && one.every((td) => td.classList.contains("fit")), wrapped.join(", "));
+    const row = $("#appTable tr.app");
+    check("the link reads \u2197 Open", row.querySelector("a").textContent === "\u2197 Open", row.querySelector("a").textContent);
+    const [co, role, portal] = [...row.children].map((x) => x.getBoundingClientRect().width);
+    console.log(`columns: company ${Math.round(co)}, role ${Math.round(role)}, portal ${Math.round(portal)}`);
+  }
   const SCENARIOS = {
     async empty() {
       check("guide opens on an empty profile", guideOpen());
@@ -824,7 +845,7 @@
       const pickIn = (el, v) => { el.value = v; el.dispatchEvent(new Event("input", { bubbles: true })); el.dispatchEvent(new Event("change", { bubbles: true })); };
       await until(() => rows().length === 5);
       check("one row per application, newest fill first", names() === "Fernhollow, Brambleton, Thornfield, Kestrel Labs, Steadfast", names());
-      check("the columns", [...document.querySelectorAll("#appTable th")].map((h) => h.textContent.replace(/ [\u25B2\u25BC]/, "")).join() === "Company,Role,Portal,Filled,Submitted,Status,Link,Delete");
+      check("the columns", [...document.querySelectorAll("#appTable th")].map((h) => h.textContent.replace(/ [\u25B2\u25BC]/, "")).join() === "Company,Role,Portal,Filled,Submitted,Status,Link,Actions");
       const r = row("Thornfield");
       check("a row: role, portal, dates, status, link", col(1)[2] === "Data Engineer" && r.children[2].textContent === "Workday" && r.children[3].textContent === "2026-12-10" && r.children[4].textContent === "2026-12-11" && r.querySelector("select").value === "submitted" && r.querySelector("a").href.endsWith("Data-Engineer_R-1001") && r.querySelector("a").rel.includes("noopener") && r.querySelector("a").target === "_blank");
       check("a role that wasn't found says so", row("Steadfast").children[1].textContent === "(not found)");
@@ -869,9 +890,57 @@
       pickIn(row("Kestrel Labs").querySelector("select"), "offer");
       await until(() => entry("Kestrel Labs").status === "offer");
       check("a later status keeps the submitted date", entry("Kestrel Labs").submittedAt.startsWith("2026-12-02"));
-      const note = row("Thornfield").nextElementSibling.querySelector("textarea");
-      pickIn(note, "Referred by nobody\nSecond line");
+      // Notes: collapsed; a small button per row opens the box under it.
+      const btn = (co) => row(co).querySelector(".app-note");
+      const noteRow = (co) => document.getElementById(btn(co).getAttribute("aria-controls"));
+      const boxOf = (co) => noteRow(co).querySelector("textarea");
+      const preview = (co) => { const x = row(co).nextElementSibling; return x.className === "app-preview" ? x.children[1].textContent : ""; };
+      const openRows = () => [...document.querySelectorAll("#appTable .app-notes")].filter((x) => !x.hidden).length;
+      const esc = (el) => el.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+      check("notes collapsed by default: no box shown", openRows() === 0 && rows().every((x) => x.querySelector(".app-note").getAttribute("aria-expanded") === "false"));
+      check("a real button in the row's actions, controlling its own box", rows().every((x) => { const b = x.querySelector(".app-acts > button.app-note"); return b?.type === "button" && b.nextElementSibling.className === "app-del" && document.getElementById(b.getAttribute("aria-controls"))?.querySelector("textarea")?.dataset.key === x.dataset.key; }));
+      check("no note: + Note, no dot, no preview", btn("Thornfield").firstChild.textContent === "+ Note" && !btn("Thornfield").querySelector(".dot") && !preview("Thornfield"));
+      check("a note: Note with a dot, and its preview", btn("Kestrel Labs").firstChild.textContent === "Note" && !!btn("Kestrel Labs").querySelector(".dot") && preview("Kestrel Labs") === "Phone screen Tuesday; ask about the team", preview("Kestrel Labs"));
+      btn("Thornfield").click();
+      check("the button opens the box under its row, the cursor in it", openRows() === 1 && !noteRow("Thornfield").hidden && btn("Thornfield").getAttribute("aria-expanded") === "true" && document.activeElement === boxOf("Thornfield"));
+      const typeNote = (co, v) => { const t = boxOf(co); t.value = v; t.dispatchEvent(new Event("input", { bubbles: true })); };
+      typeNote("Thornfield", "Referred by nobody\nSecond line");
       await until(() => entry("Thornfield").notes);
+      check("the button says Note with its dot as soon as there is text", btn("Thornfield").firstChild.textContent === "Note" && !!btn("Thornfield").querySelector(".dot"));
+      check("autosaved while the box stays open with the cursor in it", !noteRow("Thornfield").hidden && document.activeElement === boxOf("Thornfield") && boxOf("Thornfield").value === "Referred by nobody\nSecond line");
+      btn("Kestrel Labs").click();
+      check("opening another closes the first, whose preview is on one line", openRows() === 1 && !noteRow("Kestrel Labs").hidden && document.activeElement === boxOf("Kestrel Labs") && preview("Thornfield") === "Referred by nobody Second line", preview("Thornfield"));
+      btn("Kestrel Labs").click();
+      check("clicking again closes it, the focus on the button", openRows() === 0 && document.activeElement === btn("Kestrel Labs") && btn("Kestrel Labs").getAttribute("aria-expanded") === "false");
+      const long = "Recruiter said the team is hiring two engineers this winter, so follow up in January";
+      btn("Brambleton").click();
+      typeNote("Brambleton", long);
+      esc(boxOf("Brambleton"));
+      check("Esc closes it, the focus on the button", openRows() === 0 && document.activeElement === btn("Brambleton"));
+      check("a long note's preview: at most 60 characters, with an ellipsis", preview("Brambleton").length <= 60 && preview("Brambleton").endsWith("\u2026") && long.startsWith(preview("Brambleton").slice(0, -1)) && preview("Brambleton").length > 50, preview("Brambleton"));
+      await until(() => entry("Brambleton").notes);
+      await settle();
+      check("Esc right after typing still saves", entry("Brambleton").notes === long && document.activeElement === btn("Brambleton"));
+      btn("Brambleton").click();
+      typeNote("Brambleton", "");
+      esc(btn("Brambleton"));
+      await until(() => !entry("Brambleton").notes);
+      await settle();
+      check("Esc on the button closes too; an emptied note is + Note again", openRows() === 0 && !entry("Brambleton").notes && btn("Brambleton").firstChild.textContent === "+ Note" && !preview("Brambleton"));
+      // Pressing a button while typing: the table isn't redrawn between the press and the click.
+      btn("Brambleton").click();
+      typeNote("Brambleton", "Typed, then pressed");
+      const pressed = btn("Brambleton");
+      pressed.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true }));
+      boxOf("Brambleton").dispatchEvent(new Event("change", { bubbles: true }));
+      pressed.focus();
+      await until(() => entry("Brambleton").notes);
+      await settle();
+      check("a press while typing keeps its button", pressed.isConnected);
+      pressed.dispatchEvent(new PointerEvent("pointerup", { bubbles: true }));
+      pressed.click();
+      await settle();
+      check("and its click closes the box", openRows() === 0 && preview("Brambleton") === "Typed, then pressed");
       check("notes are saved (line breaks too)", entry("Thornfield").notes === "Referred by nobody\nSecond line", JSON.stringify(entry("Thornfield").notes));
       check("none of this marks the page unsaved", !unsavedShown());
       // A fill in another tab.
@@ -1031,14 +1100,25 @@
       check("a backup without applications: the row is off", $("#impApps").disabled && !$("#impApps").checked && $("#impAppsCount").textContent === "none");
       click("#impCancel");
     },
+    // The same table in a 700 px window.
+    async "apps-narrow"() {
+      await until(() => document.querySelectorAll("#appTable tr.app").length === 6);
+      appLayout();
+      const wrap = $(".app-scroll");
+      check("the page itself doesn't scroll sideways", document.documentElement.scrollWidth <= innerWidth, `${document.documentElement.scrollWidth}`);
+      check("the table fits its section, no sideways scrolling", wrap.scrollWidth <= wrap.clientWidth, `${wrap.scrollWidth} in ${wrap.clientWidth}`);
+    },
     // In real time at 1280 px (the real navigator.locks): the layout, and the screenshot with --shots.
     async "apps-view"() {
-      await until(() => document.querySelectorAll("#appTable tr.app").length === 5);
+      await until(() => document.querySelectorAll("#appTable tr.app").length === 6);
+      appLayout();
       const box = $("#secApps").getBoundingClientRect();
       const wrap = $(".app-scroll");
       check("the table fits its section, no sideways scrolling", wrap.scrollWidth <= wrap.clientWidth && document.documentElement.scrollWidth <= innerWidth, `${wrap.scrollWidth} in ${wrap.clientWidth}`);
       check("dates on one line", [...document.querySelectorAll("#appTable time")].every((t) => t.getClientRects().length === 1));
-      check("one-line notes boxes", [...document.querySelectorAll("#appTable textarea")].every((t) => t.getBoundingClientRect().height < 50 && t.getBoundingClientRect().right <= box.right), [...document.querySelectorAll("#appTable textarea")].map((t) => Math.round(t.getBoundingClientRect().height)).join());
+      check("no notes box shown", [...document.querySelectorAll("#appTable textarea")].every((t) => !t.getClientRects().length));
+      const pv = $("#appTable .app-preview div");
+      check("the preview starts under the role and fits on one line", Math.abs(pv.getBoundingClientRect().left - $("#appTable .app").children[1].getBoundingClientRect().left - 4) < 1 && pv.scrollWidth <= pv.clientWidth && pv.getBoundingClientRect().height < 30);
       const sel = [...document.querySelectorAll('#appTable select[data-act="status"]')][1];
       const key = sel.dataset.key;
       sel.focus();
@@ -1051,6 +1131,14 @@
       document.activeElement.dispatchEvent(new Event("change", { bubbles: true }));
       await until(() => store().applications.some((x) => x.company === "Brambleton" && x.status === "filled" && !x.submittedAt));
       check("back to filled clears the submitted date", store().applications.some((x) => x.company === "Brambleton" && x.status === "filled" && !x.submittedAt));
+      // Left open for the screenshot.
+      [...document.querySelectorAll("#appTable tr.app")].find((x) => x.children[0].textContent === "Thornfield").querySelector(".app-note").click();
+      const open = document.activeElement;
+      open.value = "Referral from a former classmate.\nAsk about the on-call rotation.";
+      open.dispatchEvent(new Event("input", { bubbles: true }));
+      await until(() => store().applications.some((x) => x.company === "Thornfield" && x.notes));
+      await settle();
+      check("the open box fits the section, and stays open after the save", open.isConnected && open.getClientRects().length > 0 && open.getBoundingClientRect().right <= box.right && wrap.scrollWidth <= wrap.clientWidth, `${open.isConnected} ${wrap.scrollWidth} in ${wrap.clientWidth}`);
       document.activeElement.blur();
     },
     // Section navigation (optionsnav.js) at 1280 px: built from the headings, a sticky sidebar clear of the page and the

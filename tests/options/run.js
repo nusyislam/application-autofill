@@ -26,11 +26,11 @@ const only = arg("--only") || "";
 // --dump <pdf under the repo>: print the text pdftext.js extracts from that file (e.g. your own resume saved as
 // tests/options/<name>-raw.pdf, git-ignored), nothing else.
 const dump = arg("--dump");
-const SCENARIOS = dump ? ["dump"] : ["empty", "api-only", "filled", "resume", "skipped", "pdf", "pdf-old", "next", "done", "clear-default", "clear-ticked", "clear-cancel", "clear-export", "reload-setup", "reload-outside", "leave-warns", "prefill-setup", "prefill-nokey", "prefill-existing", "prefill-links", "autofill-outside", "autofill-setup", "import-empty", "import-replace", "import-cancel", "start-date", "travel", "summary", "apps", "apps-csv", "apps-backup", "apps-empty", "apps-view", "nav", "nav-narrow"].filter((s) => s.startsWith(only));
+const SCENARIOS = dump ? ["dump"] : ["empty", "api-only", "filled", "resume", "skipped", "pdf", "pdf-old", "next", "done", "clear-default", "clear-ticked", "clear-cancel", "clear-export", "reload-setup", "reload-outside", "leave-warns", "prefill-setup", "prefill-nokey", "prefill-existing", "prefill-links", "autofill-outside", "autofill-setup", "import-empty", "import-replace", "import-cancel", "start-date", "travel", "summary", "apps", "apps-csv", "apps-backup", "apps-empty", "apps-view", "apps-narrow", "nav", "nav-narrow"].filter((s) => s.startsWith(only));
 // Window sizes for scenarios that depend on the width (the section navigation: a sidebar at 1280 px, a dropdown at 700).
 // These run in real time through the DevTools protocol (runCdp): under --virtual-time-budget headless Edge renders no
 // frames, so a smooth scroll never moves and IntersectionObserver never fires after a scroll.
-const SIZES = { "apps-view": [1280, 900], nav: [1280, 900], "nav-narrow": [700, 900] };
+const SIZES = { "apps-view": [1280, 900], "apps-narrow": [700, 900], nav: [1280, 900], "nav-narrow": [700, 900] };
 const shots = arg("--shots");
 const query = (s) => `s=${encodeURIComponent(s)}` + (s === "dump" ? `&f=${encodeURIComponent(path.relative(repo, path.resolve(dump)).split(path.sep).join("/"))}` : "");
 const edge = [path.join(process.env["ProgramFiles(x86)"] || "", "Microsoft/Edge/Application/msedge.exe"), path.join(process.env.ProgramFiles || "", "Microsoft/Edge/Application/msedge.exe")].find((p) => fs.existsSync(p));
@@ -145,7 +145,7 @@ async function runCdp(url, profileDir, [w, h], shotFile, shotAt = "secFixed") {
   await Promise.all(Array.from({ length: 4 }, async () => {
     for (let s; (s = queue.shift()); ) doms[s] = await runEdge(urlOf(s), path.join(outDir, `edge-options-${s}`));
   }));
-  for (const s of SCENARIOS.filter((x) => SIZES[x])) doms[s] = await runCdp(urlOf(s), path.join(outDir, `edge-options-${s}`), SIZES[s], shots && path.resolve(shots, `options-${s}.png`), s === "apps-view" ? "secApps" : "secFixed");
+  for (const s of SCENARIOS.filter((x) => SIZES[x])) doms[s] = await runCdp(urlOf(s), path.join(outDir, `edge-options-${s}`), SIZES[s], shots && path.resolve(shots, `options-${s}.png`), s.startsWith("apps-") ? "secApps" : "secFixed");
   for (const s of SCENARIOS) {
     const dom = doms[s];
     const m = dom.match(/@@BEGIN\r?\n([\s\S]*?)\r?\n?@@END/);
