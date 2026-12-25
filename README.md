@@ -11,7 +11,7 @@ A Chrome extension (Manifest V3) that fills job applications from a profile you 
 - **Red**: a question about using AI on this application, or a possible AI-detection trap; answer it (or leave it) yourself.
 
 ## Supported portals
-Workday, Greenhouse, Ashby, Lever, Gem, iCIMS, Rippling, Workable, and YC Work at a Startup (drafts the note to the founder only). Forms embedded on a company's own careers page (an iframe) are filled too. How well each portal works depends on how much real-page testing it has had: Workday, Greenhouse and Ashby have run on many real postings; Lever, Gem and iCIMS on a few; Rippling, Workable and YC Work at a Startup are built from captured markup and haven't been run on a live posting yet.
+Workday, Greenhouse, Ashby, Lever, Gem, iCIMS, Rippling, Workable, and YC Work at a Startup (drafts the note to the founder only). Forms embedded on a company's own careers page (an iframe) are filled too. How well each portal works depends on how much real-page testing it has had: Workday, Greenhouse and Ashby have run on many real postings; Lever, Gem and iCIMS on a few; Rippling, Workable and YC Work at a Startup are the newest and have had the least.
 
 ## Install
 1. Download or clone this repository.
@@ -23,14 +23,14 @@ There is no build step: after pulling changes, click the reload icon on the exte
 
 ## Setup
 1. **Bring your own Anthropic API key.** Paste it in Options (Claude section). The extension calls the Anthropic API directly with your key; nothing goes through any other server. Without a key, rules still fill everything they can and the rest stays yellow.
-2. **Fill your profile in Options**: contact details, work experience, education (with the degree wordings and school aliases portals use), work authorization and the other fixed answers (including how willing you are to travel for work, and an optional earliest start date for start-date and availability questions), how you heard about jobs, office locations you can commute to, optional EEO answers, and the materials drafts are written from (resume text, LinkedIn text, notes, projects to highlight). Upload your resume file for upload fields; an older resume already attached to an application (Greenhouse, iCIMS) is replaced with it once, and kept after that.
+2. **Fill your profile in Options**: contact details, work experience, education (with the degree wordings and school aliases portals use), work authorization and the other fixed answers (including how willing you are to travel for work, an optional earliest start date for start-date and availability questions, and whether an employee referred you), an optional professional summary, how you heard about jobs, office locations you can commute to, optional EEO answers, and the materials drafts are written from (resume text, LinkedIn text, notes, projects to highlight). Upload your resume file for upload fields; an older resume already attached to an application (Greenhouse, iCIMS) is replaced with it once, and kept after that.
 3. Export a backup from Options once in a while. The data lives in the browser profile of this unpacked extension; moving the extension folder changes its ID and its storage.
 
 ## Use
 On an application page, click the floating **Autofill page** button, the toolbar popup's **Fill this page**, or press **Alt+Shift+F** (change it at `chrome://extensions/shortcuts`). For a form embedded in a company's site there is no floating button: use the popup or the shortcut. The toolbar badge shows progress, then the number of fields that need you. A **Stop** button appears while it runs.
 
 ## Application tracker
-The first fill of a job adds it to **Applications** in Options: company, role, link, portal, dates and a status (filled, submitted, interviewing, rejected, offer). Filling it again only updates the last-filled date. It becomes *submitted* when the page confirms your submission, when you press **Mark submitted** in the Done message, or when you change it yourself; a click on Submit alone never counts. You can sort, search, filter, add notes, delete with undo, and export or import CSV; the list is part of the JSON backup too. It stays in your browser: nothing in it is sent to Claude or anywhere else.
+The first fill of a job adds it to **Applications** in Options: company, role, link, portal, dates and a status (filled, submitted, interviewing, rejected, offer). Filling it again only updates the last-filled date. It becomes *submitted* when the page confirms your submission, when you press **Mark submitted** in the Done message, or when you change it yourself; a click on Submit alone never counts. When the page confirms it after the Done message is gone, a small message at the bottom right says so. Both have an **Undo**, and an undone job isn't marked again by the same confirmation. You can sort, search, filter, add notes, delete with undo, and export or import CSV; the list is part of the JSON backup too. It stays in your browser: nothing in it is sent to Claude or anywhere else.
 
 ## How it decides
 1. **Profile and rules first.** Contact fields, education, work history, and a long list of fixed-answer rules (work authorization, sponsorship, age, relocation and office attendance from the job's location, clearance, how you heard, graduation dates, ...) answer from your Options. A rule that matches either answers or leaves the field yellow and says why in the console; it never hands the question on silently.
@@ -49,7 +49,7 @@ Models are set in Options.
 - **Learned answers are scoped and reviewed.** Answers that name a company are reused only for that company; new answers wait in Options "Pending review" until you approve them; whole categories (pay, availability, EEO, attestations, AI-usage disclosures, ...) are never learned.
 
 ## Privacy
-Your profile, resume file, settings, learned answers and applications list stay in the browser's extension storage (`chrome.storage.local`) on your machine. The only data that leaves it goes to the Anthropic API, with your key, when Claude is used: the text of the questions (and their options) being asked, the job description, and the materials you chose to provide for drafts (profile summary, resume text, LinkedIn text, notes). Nothing is sent anywhere else, and there is no telemetry.
+Your profile, resume file, settings, learned answers and applications list stay in the browser's extension storage (`chrome.storage.local`) on your machine. The only data that leaves it goes to the Anthropic API, with your key, when Claude is used: the text of the questions (and their options) being asked, the job description, and the materials you chose to provide for drafts (profile summary, resume text, LinkedIn text, notes), which are also sent when you ask Options to fill your profile from them. Nothing is sent anywhere else, and there is no telemetry.
 
 ## Running the tests
 The tests are fake portal pages (`tests/fixtures/`, fake data only) filled in headless Microsoft Edge, with a before / after comparison against the last commit and a corpus of expected answers (`tests/expected.txt`). On Windows:
@@ -74,7 +74,7 @@ git config core.hooksPath tests/hooks
 - Not affiliated with, endorsed by, or supported by Workday, Greenhouse, Ashby, Lever, Gem, iCIMS, Rippling, Workable, Y Combinator or Anthropic.
 - Portals change their markup; a field can be missed or filled wrong. You review every answer before submitting: the outlines show what was filled and what needs you.
 - Using Claude costs API credits on your Anthropic account (a few small Haiku calls per page that has unanswered questions, plus one Sonnet call when there are drafts).
-- Chrome / Chromium only, loaded unpacked.
+- Chrome / Chromium only.
 
 ## License
 MIT; see [LICENSE](LICENSE).

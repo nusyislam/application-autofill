@@ -4,6 +4,7 @@
 #   store\screenshot-2-options.png  1280x800  the Options page (options.html with a chrome.storage stub, store\src\options-stub.js)
 #   store\screenshot-3-learned.png  1280x800  the learned-answers review (the same page, only that section)
 #   store\screenshot-4-setup.png    1280x800  the setup guide at the contact step, with suggestions from the resume
+#   store\screenshot-5-applications.png  1280x800  the applications tracker (the same page, only that section)
 #   store\promo-small-440x280.png   440x280   the small promo tile (store\src\promo-tile.html)
 #   icons\icon128.png, icon48.png, icon32.png, icon16.png  from icons\source.png (git-ignored; the top-right tile of the
 #                                             2x2 sheet) when present, else from the existing icon128 (store\src\icons.html, a
@@ -73,12 +74,12 @@ $page = Join-Path $build "fill-demo.html"
 [IO.File]::WriteAllText($page, [IO.File]::ReadAllText((Join-Path $store "src\fill-demo.html")).Replace("<!--SCRIPTS-->", ($tags -join "`n")))
 Shot $page (Join-Path $store "screenshot-1-fill.png") 1280 800
 
-# 2 + 3 + 4. The Options page with the storage stub, three times: the top of the page, the learned-answers section
-#    alone, and the setup guide with suggestions from the resume. Every page script (options.js, the setup guide,
+# 2 - 5. The Options page with the storage stub, four times: the top of the page, the learned-answers section alone,
+#    the setup guide with suggestions from the resume, and the applications tracker alone. Every page script (options.js, the setup guide,
 #    prefill, import, pdftext) is pointed at the repository; the stub goes before the first one.
 $opts = [IO.File]::ReadAllText((Join-Path $repo "options.html"))
-$names = @{ options = "2-options"; learned = "3-learned"; setup = "4-setup" }
-foreach ($kind in "options", "learned", "setup") {
+$names = @{ options = "2-options"; learned = "3-learned"; setup = "4-setup"; applications = "5-applications" }
+foreach ($kind in "options", "learned", "setup", "applications") {
   $n = 0
   $html = [regex]::Replace($opts, '<script src="([^"]+)"></script>', { param($m) $script:n++; "<script src=""$(FileUrl (Join-Path $repo $m.Groups[1].Value))""></script>" })
   if ($n -lt 7) { throw "options.html script tags not found ($n)" }
@@ -108,6 +109,7 @@ Check (Join-Path $store "screenshot-1-fill.png") "1280 x 800"
 Check (Join-Path $store "screenshot-2-options.png") "1280 x 800"
 Check (Join-Path $store "screenshot-3-learned.png") "1280 x 800"
 Check (Join-Path $store "screenshot-4-setup.png") "1280 x 800"
+Check (Join-Path $store "screenshot-5-applications.png") "1280 x 800"
 Check (Join-Path $store "promo-small-440x280.png") "440 x 280"
 foreach ($s in 16, 32, 48, 128) { Check (Join-Path $repo "icons\icon$s.png") "$s x $s" }
 Remove-Item -Recurse -Force $profiles -ErrorAction SilentlyContinue

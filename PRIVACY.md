@@ -1,6 +1,6 @@
 # Privacy policy: Application Autofill
 
-Last updated: 2026-12-21. Applies to the Chrome extension "Application Autofill" (the "extension"), published from
+Last updated: 2026-12-25. Applies to the Chrome extension "Application Autofill" (the "extension"), published from
 https://github.com/nusyislam/application-autofill.
 
 ## Summary
@@ -25,7 +25,7 @@ this storage area, and the developer has no access to it.
 | Settings | Toggles (use Claude, learn, drafts, notification), the confidence threshold, model names. | Behaviour. |
 | Learned answers | Questions you answered yourself on an application page and the answer you gave, with the company a question names; entries you delete stay in "Recently deleted" for 30 days, then disappear. | To reuse your own answer when the same question comes up again. Whole categories are never learned (pay, availability, EEO, attestations, passwords, dates, AI-usage questions; see Options). |
 | Applications list | One entry per job you fill: company, role title, the job page's address, the portal, the dates you first and last filled it and submitted it, a status (filled, submitted, interviewing, rejected, offer) and any notes you write. Entries you delete stay in "Recently deleted" for 30 days, then disappear. Jobs you took back with Undo are also noted by their job id (the newest 500), so the same page does not mark them again. | To show you, in Options, which jobs you applied to and where each one stands. It is stored only in your browser and never transmitted: not to the developer, not to Anthropic, not to the portal. |
-| Caches | The category a question was sorted into (question text only, never your answer); skills a Workday site's list did not have (kept 7 days). | So the same question is handled the same way on a rerun, without another API call. |
+| Caches | The category a question was sorted into (question text only, never your answer); skills a Workday site's list did not have (kept 7 days); for iCIMS jobs where the extension replaced an older resume, the job's id and the resume's file name (the newest 500). | So the same question is handled the same way on a rerun, without another API call, and a resume is replaced only once per job. |
 | Per-tab notes | In the tab's `sessionStorage`: which fields the extension filled on that page and which drafts it used, so a rerun does not overwrite your edits; the job this tab is on, and that you clicked its submit button, so the applications list can tell when the portal confirms it. In the extension's own in-memory session storage: the "Marked submitted" message a tab still has to show (company, role). | Cleared when the tab closes; the message once shown, or when Chrome closes. |
 
 The extension reads the application page it is filling (field labels, options, the job's title, location and

@@ -76,7 +76,7 @@ window.chrome = {
       if (msg.type === "CLASSIFY_ASK") return { model: "stub", categories: msg.questions.map((q) => ({ id: q.id, category: q.type === "textarea" ? "open-ended" : "other" })) };
       if (msg.type === "ASK_AI") return { model: "stub", answers: msg.questions.map((q) => ({ id: q.id, answer: null, confidence: 0 })) };
       if (msg.type === "DRAFT") {
-        const text = "I want to work at Kestrel Labs because you build developer tools that teams rely on every day, and fast feedback loops are what I enjoy building most. Last summer at Contoso I wrote an internal CLI that cut a new service's deploy setup from about an hour to a few minutes, and I would like to bring that same focus to your platform team. I graduate in May 2027 and am looking for a summer internship.";
+        const text = "I want to work at Kestrel Labs because you build developer tools that teams rely on every day, and fast feedback loops are what I enjoy building most. Last summer at Contoso I wrote an internal CLI that cut a new service's deploy setup from about an hour to a few minutes, and I would like to bring that same focus to your platform team.";
         return { model: "stub", included: {}, answers: msg.questions.map((q) => ({ id: q.id, answer: text, project: "Deploy CLI" })) };
       }
       return {};
