@@ -58,7 +58,7 @@ window.__runFill = () => new Promise((res) => onMsg({ type: "FILL" }, {}, res));
 <h2>My Experience</h2>
 <!-- Cobalt (Workday, fake data): a My Experience page prefilled by "Use my last application". The Skills multiselect
      ("Type to Add Skills") renders about 1.5 s after the page: the first fill scanned the page before it existed
-     ("fields found: multi 1", no skills line), and only a second run added the skills. Here the block is inserted 1.5 s after load: the fill must find it on its late re-scan ("late section found: skills") and add the skills. -->
+     ("fields found: multi 1", no skills line), and only a second run added the skills. Here the block is inserted 1 s after the fill starts: the fill must find it on its late re-scan ("late section found: skills") and add the skills. -->
 <div id="skills-slot"></div>
 <pre id="out"></pre>
 
@@ -95,12 +95,15 @@ function wireSkills() {
     render(inp.dataset.items.split("|").filter((t) => q && t.toLowerCase().includes(q)));
   });
 }
-setTimeout(() => { document.getElementById("skills-slot").innerHTML = SKILLS_HTML; wireSkills(); window.__skillsAt = Date.now(); }, 1500);
+// 1 s into the fill (started below), not a time since the page load: with slow script loading the block was there before the
+// fill began, and nothing was late.
+window.__renderSkills = () => { document.getElementById("skills-slot").innerHTML = SKILLS_HTML; wireSkills(); window.__skillsAt = Date.now(); };
 </script>
 <!--SCRIPTS-->
 <script>
 setTimeout(async () => {
   let stats;
+  setTimeout(window.__renderSkills, 1000);
   try { stats = await window.__runFill(); } catch (e) { window.__errors.push("run: " + e.stack); }
   const skills = field ? [...field.querySelectorAll("[data-automation-id=selectedItem]")].map((x) => x.textContent) : [];
   document.getElementById("out").textContent = "@@BEGIN\n" + [

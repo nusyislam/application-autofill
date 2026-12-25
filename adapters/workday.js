@@ -2020,7 +2020,9 @@
     stepKey: () => location.pathname + "|" + ((document.querySelector('[data-automation-id="progressBarActiveStep"]') || {}).innerText || "").trim(),
     // Page-type hints.
     isFormPage: () => !!document.querySelector('[data-automation-id^="formField"], [data-automation-id="progressBar"]'),
-    isApplicationFlow: () => !!document.querySelector('[data-automation-id="progressBar"]') || /\/apply/i.test(location.pathname),
+    isApplicationFlow: () => !!document.querySelector('[data-automation-id="progressBar"]') || /\/apply/i.test(location.pathname) ||
+      // A step showing neither: an application form (fields besides search filters) is enough.
+      !!AAF.hasApplicationForm?.(false),
     isApplicationQuestionsPage: () =>
       [...document.querySelectorAll("h1,h2,h3,[role='heading']")].some((h) => visible(h) && /application questions|questionnaire/.test(norm(h.innerText))),
   };

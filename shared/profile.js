@@ -445,11 +445,98 @@
   // "Are you a current or former HM Employee?", "Are you a current or former Vendor at Harbor Shipyard?" (iCIMS
   // HMSY): the company is the word(s) before the role, or after "at / of / for / with".
   const CURRENT_OR_FORMER = /^(?:are|were) you (?:an? )?(?:current or former|former or current|current|former|past|previous) (.{0,40}?) ?(?:employee|vendor|contractor|supplier|consultant|intern)s?(?: (?:at|of|for|with) (.+?))?$/;
+  // Working for the company through someone else ("Are you currently working, or have you worked, as third party labor or
+  // an independent contractor to <company>?"; contingent worker, temp, consultant, vendor, agency worker to / for / at
+  // it): No when neither the company named nor this application's is in your work history, blue; in it = left for you
+  // (the history doesn't say how you were engaged). Not a question that also asks about being an employee (below), about
+  // willingness, or about someone else's contractors.
+  const CONTRACT_ROLE = "(?:third party (?:labou?r|workers?|contractors?|personnel|staff)|(?:independent |sub ?)?contractors?|contract (?:workers?|labou?r)|contingent (?:workers?|labou?r|staff)|temporary (?:workers?|employees?|staff|labou?r)|temp(?: workers?| employees?)?|consultants?|vendors?|agency (?:workers?|temps?|staff)|freelancers?)";
+  const CONTRACT_Q = new RegExp(`\\b(?:as|are you|were you|been|or|and|currently|previously|former|current|ever|a|an) (?:an? |the )?(?:(?:current|former|previous|past|active|current or former|former or current) )?${CONTRACT_ROLE}\\b(?: \\w+){0,8}? (?:to|for|at|with|of|by|through) |\\bworked (?:for|at|with) .{2,60} as an? (?:\\w+ ){0,2}?${CONTRACT_ROLE}\\b`);
+  const companiesNamed = (raw) => (globalThis.AAF_LEARN_RULES?.companiesIn(raw) || []).length > 0;
+  function contractorAnswer(f, p, L) {
+    if (!/^(?:to the best of your knowledge )?(?:please (?:indicate|select|confirm|state) (?:if|whether) you )?(?:are|were|have|has|did|do)\b/.test(L) || !CONTRACT_Q.test(L + " ")) return undefined;
+    if (/\b(employee|employees|employed|intern|interns)\b/.test(L.replace(/\b(temporary|temp) employees?\b/g, " ")) || /\b(willing|open to|interested|comfortable|experience|manag\w*|supervis\w*|relatives?|family|government|military|armed forces|dod|federal)\b/.test(L) || GOV_ATTEST.test(L) || AAF.isRelationshipQ?.(f.label)) return undefined;
+    const raw = String(f.label || "").replace(/[*✱]/g, " ");
+    const m = raw.match(new RegExp(`${CONTRACT_ROLE.replace(/ /g, "[ -]")}\\s+(?:to|for|at|with|of|by)\\s+([^?;.,(]{2,60})`, "i"));
+    const named = [...(m && !NOT_A_COMPANY.test(m[1].trim()) ? m[1].split(/\s+or\s+|\s+in (?:the|any)\b/).slice(0, 1) : []), ...(globalThis.AAF_LEARN_RULES?.companiesIn(raw) || [])].map((s) => norm(s)).filter((s) => s.length >= 2);
+    const companies = [...new Set([...named, ...(AAF.pageCompanies?.() || [])])];
+    const say = (m) => { if (!namedLogged.has("contract|" + f.label)) { namedLogged.add("contract|" + f.label); dbg(`contractor / third-party question: ${m}: ${f.label.slice(0, 80)}`); } };
+    if (m && !companiesNamed(raw) && /^(another|other|an?|different|someone|anyone|multiple|yourself)\b/i.test(m[1].trim())) {
+      say("asks about another company, not this one; left for you");
+      return AAF.NEEDS;
+    }
+    if (!companies.length) {
+      say("no company in it or on this page to check; left for you");
+      return AAF.NEEDS;
+    }
+    const hits = companies.filter((c) => historyJobs(p).some((x) => sameCompany(c, x.company)));
+    if (hits.length) {
+      say(`${show(hits)} is in your work history, which doesn't say how you were engaged; left for you`);
+      return AAF.NEEDS;
+    }
+    say(`${show(companies)} not in your work history -> No (blue)`);
+    return { value: { steps: [["No"], ["I have not", "I have never", "Never", "I am not"]], what: "contractor / third party" }, review: true };
+  }
+  // What the posting itself requires (its description): a clearance, a certification / license. Read sentence by sentence:
+  // "no clearance required" and "certification preferred / a plus" are not requirements; pay-factor boilerplate isn't
+  // either. Anything unclear counts as required, so the question is then left for you.
+  const REQ_CLEAR = "(?:(?:security|government|secret|dod) )?clearances?|ts sci|top secret|public trust|polygraph";
+  const REQ_CERT = "certif\\w+|(?<!open source |software )licen[cs](?:es?|ed|ures?)|cpa|cfa|pmp|cissp|comptia|finra|series \\d+|cdl|registered nurse|professional engineer|bar admission|admitted to the bar";
+  function postingNeeds(desc) {
+    const kind = `(?:${REQ_CLEAR}|${REQ_CERT})`;
+    const more = `(?:(?: and| or| nor)+ (?:\\w+ ){0,3}?${kind})*`;
+    const NEG = new RegExp(`\\b(?:no|not require\\w*|not need\\w*|without) (?:\\w+ ){0,3}?${kind}\\b${more}|\\b${kind}\\b${more} (?:is |are |will )?(?:be )?not (?:required|needed|necessary)`, "g");
+    const out = { clear: "", cert: "" };
+    for (const raw of String(desc || "").split(/[.;\n•]+/)) {
+      const s = norm(raw).replace(NEG, " ");
+      if (/\b(preferred|a plus|nice to have|bonus|desirable|desired|optional|an advantage)\b/.test(s) && !/\b(required|requires?|must|mandatory)\b/.test(s)) continue;
+      if (/\b(salary|compensation|pay|base)\b/.test(s) && /\b(factors?|depend\w*|based on|determin\w*)\b/.test(s)) continue;
+      if (!out.clear && new RegExp(`\\b(?:${REQ_CLEAR})\\b`).test(s) && !/\bcustoms clearance\b/.test(s)) out.clear = raw.trim();
+      if (!out.cert && new RegExp(`\\b(?:${REQ_CERT})\\b`).test(s)) out.cert = raw.trim();
+    }
+    return out;
+  }
+  // "Do you currently hold, or are you in the process of obtaining, the certification and/or U.S. government clearance
+  // requirement listed in the job description ...?": from the posting. Nothing required = the Not applicable option; a
+  // clearance only = Options "Currently hold a security clearance"; a certification / license, or no description read =
+  // left for you. Blue; never Claude, and never learned (it depends on the posting; learning has no per-job scope).
+  function postingRequirementAnswer(f, p, ctx) {
+    if (!globalThis.AAF_LEARN_RULES?.postingRequirement(f.label)) return undefined;
+    const desc = String(ctx.job?.description || "");
+    const say = (m) => { if (ctx.job && !namedLogged.has("postreq|" + f.label)) { namedLogged.add("postreq|" + f.label); dbg(`certification / clearance the posting requires: ${m}: ${f.label.slice(0, 80)}`); } };
+    if (!["radio", "dropdown", "checkgroup"].includes(f.type)) return AAF.NEEDS;
+    if (desc.trim().length < 200) {
+      say(`the job description couldn't be read (${desc.trim().length} characters); left for you, never sent to Claude`);
+      return AAF.NEEDS;
+    }
+    const need = postingNeeds(desc);
+    if (need.cert) {
+      say(`the description asks for a certification / license ("${need.cert.slice(0, 80)}"); left for you, never sent to Claude`);
+      return AAF.NEEDS;
+    }
+    const NA = /^(n a|not applicable|does not apply|none required)\b|\bthere (is|are) (not|no)\b.{0,60}\b(certif\w*|clearances?|requirements?)\b/;
+    const v = p.answers?.clearance?.trim() || "";
+    const asksClear = /\bclearance\b/.test(f.nl);
+    if (need.clear && asksClear && !v) {
+      say(`the description asks for a clearance ("${need.clear.slice(0, 80)}"), and "Currently hold a security clearance" is blank in Options; left for you`);
+      return AAF.NEEDS;
+    }
+    const clear = !!need.clear && asksClear;
+    say(clear ? `the description asks for a clearance only ("${need.clear.slice(0, 80)}") -> "${v}" from Options "Currently hold a security clearance" (blue)` : "the description asks for no clearance, certification or license -> the Not applicable option, if there is one (blue)");
+    const choose = (texts) => {
+      const ts = (texts || []).map((t) => [t, norm(t)]);
+      const hit = !clear ? ts.find(([, n]) => NA.test(n)) : ts.find(([, n]) => !NA.test(n) && (v === "No" ? /^(no\b|i (do|am|have) not\b|neither\b)/ : /^(yes\b(?!.*\b(process|obtaining|pursuing)\b)|i (currently |already )?(hold|have|possess)\b)/).test(n));
+      return hit ? hit[0] : null;
+    };
+    return { value: { choose, text: "", what: "certification / clearance the posting requires" }, review: true };
+  }
   function namedEmployerAnswer(f, p) {
     const L = f.nl;
     // Only yes/no-style choice fields; free text (textarea / text) is never answered by this rule.
     if (!["radio", "dropdown", "checkgroup"].includes(f.type)) return undefined;
     const pe = L.match(/\b(?:a |an )?(?:previous|former|past|ex) ((?:[a-z0-9]+ ){1,3}?)(?:employee|contractor|intern|consultant|worker)s?\b/);
+    const contractor = contractorAnswer(f, p, L);
+    if (contractor !== undefined) return contractor;
     const cf = L.match(CURRENT_OR_FORMER) || (pe && !NOT_A_COMPANY.test(pe[1].trim()) && !/^(work|full time|part time|summer|software|engineering)\b/.test(pe[1]) ? [pe[0], pe[1].trim(), ""] : null);
     if (cf && !GOV_ATTEST.test(L) && !/government|military|armed forces|\bdod\b|federal/.test(L)) {
       const named = [cf[1], cf[2]].map((s) => (s || "").replace(/^(the|a|an)\s+/, "").trim()).filter((s) => s.length >= 2);
@@ -1469,6 +1556,16 @@
   // employee?").
   const REFERRER_Q = /\b(is|was|are|were) (the |your )?(referrers?|referring (employee|person))\b.{0,40}\b(aware|know|knows|informed|notified)\b|\b(does|did) (the |your )?(referrer|referring (employee|person)) know\b|\breferrers?( s)? (full )?name\b|\bname of (the |your )?(referrer|referring (employee|person))\b|\brelationship (to|with) (the |your )?(referrer|referring (employee|person))\b|\b(referrer|referring employee) (is |was )?(aware|consent|consents|knows?)\b/;
   const REFERRED_Q = /\b(were|have) you (been )?referred\b|\breferred by (a |an |any )?(current )?(employee|someone|anyone)\b|\b(did|has) (an? |any )?(current )?(employee|someone|anyone) refer(red)? you\b|^(employee )?referral( yes no)?$|\bemployee referral\b/;
+  // Options "Referred by an employee" (`answers.referredByEmployee`: No, the default, also for a profile saved before it
+  // existed / Yes / Leave for me). REFER_ASK: a question about being referred by an employee; REFER_WHO: one asking who
+  // referred you. Not a referral by someone the setting doesn't speak of (an official, a client, a recruiter, a friend).
+  const notReferred = (p) => (p.answers?.referredByEmployee ?? "No") === "No";
+  const REFER_ASK = new RegExp(REFERRED_Q.source.replace("^(employee )?referral( yes no)?$|", "") + /|^referred by\b|\b(were|are) you (being )?referred\b|\b(whether|if) you (were|are|have been) (being )?referred\b|\b(did|has|have) (\w+ ){0,6}(employee|someone|anyone) (\w+ ){0,4}refer(red)? you\b/.source);
+  const REFER_WHO = /\bwho referred you\b|\breferr(ed|al|er|ing)\b.{0,80}\bnames?\b|\bnames? of (the |your )?(\w+ ){0,4}(referrer|employee|person) (who|that) referred\b/;
+  const REFER_OTHER = /\b(officials?|government|clients?|customers?|agency|agencies|recruiters?|friends?|family|relatives?|physicians?|doctors?)\b/;
+  // Any referral question on the form showing a Yes (yours): the setting's No doesn't stand against it.
+  const saidReferred = (all, c) => all.some((x) => x.c !== c && ["radio", "dropdown"].includes(x.type) && REFER_ASK.test(norm(x.label || "")) && /^(yes|i was referred)\b/.test(norm(x.v || "")));
+  const REFER_NONE = ["Not referred", "I was not referred", "No referral", "N/A", "Not applicable", "Does not apply"];
   const HEAR_CATEGORY = /^(job boards?|job board other|social (media|networks?)|websites?|company website|internet|internet job boards?|online|other|search engines?)$/;
   function stateOf(s) {
     for (const seg of String(s).split(",").slice(1)) {
@@ -1638,19 +1735,29 @@
         ? above.find((x) => REFERRED_Q.test(norm(x.label || "")) && !REFERRER_Q.test(norm(x.label || "")))
         : above.find((x) => ["radio", "dropdown", "checkgroup", "checkbox"].includes(x.type) && !isFollow(x));
       const pv = norm(parent?.v || "");
-      const said = !parent ? "" : /^(no|none|n a|not applicable|never|i (have|am|was|do|did) not|i have never|i was never|i m not)\b/.test(pv) ? "no" : /^(yes|i (have|am|was|do|did))\b/.test(pv) ? "yes" : "";
+      const answered = !parent ? "" : /^(no|none|n a|not applicable|never|i (have|am|was|do|did) not|i have never|i was never|i m not)\b/.test(pv) ? "no" : /^(yes|i (have|am|was|do|did))\b/.test(pv) ? "yes" : "";
+      // About a referrer, with no answered referral question above: Options "Referred by an employee" says it.
+      const said = answered || (isReferrer && notReferred(p) && !saidReferred(all, f.c) ? "no" : "");
       const what = isReferrer ? "referrer follow-up" : "follow-up to a yes answer";
       const key = "fup|" + f.label + "|" + sec;
       const say = (m) => { if (!namedLogged.has(key)) { namedLogged.add(key); dbg(`${what}: ${m}: ${(sec ? sec + ": " : "") + f.label.slice(0, 80)}`); } };
       const where = parent ? `the ${isReferrer ? "referral question" : "question"} above ("${parent.label.slice(0, 60)}") is "${parent.v || "(not answered yet)"}"` : `no ${isReferrer ? "referral question" : "question"} above it on this form`;
+      const because = answered ? where : `${where}; Options "Referred by an employee" is No`;
+      // Who referred you ("Referrer's name", or "If so, please provide their name" under the referral question): "N/A"
+      // in a text box, optional ones too.
+      const asksName = /\bnames?\b|\bwho\b/.test(L) && (isReferrer || REFER_ASK.test(norm(parent?.label || "")));
+      if (said === "no" && asksName && notReferred(p) && (f.type === "text" || f.type === "textarea")) {
+        say(`${because} -> "N/A" (blue)`);
+        return FIX("N/A");
+      }
       if (said === "no") {
         // Optional, any type: left blank, as before (iCIMS's optional clearance level / service date dropdowns).
-        if (!f.required) { say(`${where} -> doesn't apply; optional, left blank`); return SKIP; }
+        if (!f.required) { say(`${because} -> doesn't apply; optional, left blank`); return SKIP; }
         if (f.type === "text" || f.type === "textarea") {
-          say(`${where} -> doesn't apply; "N/A" (required, blue)`);
+          say(`${because} -> doesn't apply; "N/A" (required, blue)`);
           return FIX("N/A");
         }
-        say(`${where} -> doesn't apply; an N/A option if there is one, else left for you`);
+        say(`${because} -> doesn't apply; an N/A option if there is one, else left for you`);
         return FIX({ steps: [["N/A", "Not applicable", "Does not apply", "Not referred", "I was not referred"]], what });
       }
       say(`${where} -> left ${f.required ? "for you" : "blank"}${said === "yes" ? "" : " (the answer above isn't a No)"}`);
@@ -1683,6 +1790,40 @@
       }
       return f.required ? NEEDS : SKIP;
     }
+    // Referred by an employee (Options, default No): "Were you referred to this role by a current <company> employee?",
+    // "Referred by", "Employee referral": No on a choice field; in a text box No when it asks yes / no ("Were you
+    // referred ...? If so, please provide their name"), "N/A" when it only asks who. Blue, never Claude. Yes / Leave for
+    // me, or a referral question on the form you answered Yes: left for you, as before. Relationship questions ("a
+    // referral or relative of an official") and how-did-you-hear ones aren't this rule.
+    const referWho = REFER_WHO.test(L);
+    if ((referWho || REFER_ASK.test(L)) && !AAF.isRelationshipQ?.(f.label) && !REFER_OTHER.test(L) && !/\b(how|where) did you (first )?(hear|learn|find)\b|\bhow you (first )?(heard|learned|found)\b|\bsources?\b|\bjob boards?\b/.test(L) && (["radio", "dropdown", "checkgroup", "checkbox"].includes(f.type) || (["text", "textarea"].includes(f.type) && (referWho || L.length <= 160)))) {
+      const sayRef = (m) => { if (!namedLogged.has("refemp|" + f.label)) { namedLogged.add("refemp|" + f.label); dbg(`referred by an employee: ${m}: ${f.label.slice(0, 80)}`); } };
+      const asksYN = REFER_ASK.test(L) && !/^if\b/.test(L) && (/^(please )?(were|was|are|is|have|has|did|do|does)\b/.test(L) || /\b(whether|indicate if|confirm if|specify if|select if) you\b/.test(L));
+      const all = ctx.fieldValues?.() || [];
+      const yes = saidReferred(all, f.c);
+      if (!notReferred(p) || yes) {
+        // Already answered (by you): kept as any other answered question.
+        if (String(all.find((x) => x.c === f.c)?.v || "").trim()) return undefined;
+        const leave = asksYN || !referWho || f.required;
+        sayRef(`${yes ? "a referral question on this form is answered Yes" : `Options says "${p.answers.referredByEmployee || "(blank)"}"`} -> left ${leave ? "for you" : "blank"}, never sent to Claude`);
+        return leave ? NEEDS : SKIP;
+      }
+      if (f.type === "checkbox") {
+        sayRef("No in Options -> left unchecked");
+        return SKIP;
+      }
+      if (f.type === "text" || f.type === "textarea") {
+        const v = asksYN ? "No" : "N/A";
+        sayRef(`No in Options -> "${v}" (${asksYN ? "it asks yes / no" : "it asks who"}, blue)`);
+        return FIX(AAF.literal(v)); // written as is: "Were you ...? If so, their name" reads as open-ended
+      }
+      if (referWho && !asksYN && !f.required) {
+        sayRef("No in Options -> doesn't apply; optional, left blank");
+        return SKIP;
+      }
+      sayRef("No in Options -> No (blue)");
+      return FIX({ steps: [["No"], REFER_NONE], what: "referred by an employee" });
+    }
     // Referral follow-ups ("If you were referred to this role by a Vellum employee, please write their name",
     // "Who referred you?", "Name of the employee who referred you"): blank (yellow when required), never
     // Claude. Vellum's went to Claude.
@@ -1693,6 +1834,8 @@
       }
       return f.required ? NEEDS : SKIP;
     }
+    const postReq = postingRequirementAnswer(f, p, ctx);
+    if (postReq !== undefined) return postReq;
     // Named-employer questions first: a fact from the work history, not an attestation.
     const school = namedSchoolAnswer(f, p, L);
     if (school !== undefined) return school;
@@ -3902,5 +4045,5 @@
     const c = compact(name);
     return (CO_ALIASES.find((g) => g.some((x) => compact(x) === c)) || []).filter((x) => compact(x) !== c);
   };
-  Object.assign(AAF, { SPONSOR_ASK, AUTH_LIMIT_Q, openEndedAsk, yesNoAsk, askedPart, CLASS_YEAR_Q, classYearChoice, STATE_ABBR, SECURITIES_Q, OPEN_PROMPT, isLinkBox, dateInFormat, gradText, graduationChoice, companyAliases, STUDENT_NOW, studentNow, ageCandidates, ageRange, ageChoice, countryAlts, SCHOOL_NOT_LISTED, rankedPreference, fieldOfStudyValue, highestEducation, HIGHEST_EDU, samePrefill, matchesValue, today, isPreferred, headingBefore, GOV_ATTEST, ATTEST, namedLogged, sameCompany, exactCompany, namedCompanies, placeLevel, namedSchoolAnswer, profileValue, experiencesByRecency, recentExperience, placeKeys, samePlace, mentionsHome, GOV_PROJECTS, GOV_KINDS_RX: GOV_KINDS.map(([, , re]) => re), travelChoice, travelPick, travelLevel, fullAddress, TRAVEL_Q, RESTRICTION_Q, OFFICE_Q, NEEDS, inMetro, raceChoice, schoolKeyword, DEFAULT_LOCATION, DEFAULT_OFFICE_METRO });
+  Object.assign(AAF, { postingNeeds, SPONSOR_ASK, AUTH_LIMIT_Q, openEndedAsk, yesNoAsk, askedPart, CLASS_YEAR_Q, classYearChoice, STATE_ABBR, SECURITIES_Q, OPEN_PROMPT, isLinkBox, dateInFormat, gradText, graduationChoice, companyAliases, STUDENT_NOW, studentNow, ageCandidates, ageRange, ageChoice, countryAlts, SCHOOL_NOT_LISTED, rankedPreference, fieldOfStudyValue, highestEducation, HIGHEST_EDU, samePrefill, matchesValue, today, isPreferred, headingBefore, GOV_ATTEST, ATTEST, namedLogged, sameCompany, exactCompany, namedCompanies, placeLevel, namedSchoolAnswer, profileValue, experiencesByRecency, recentExperience, placeKeys, samePlace, mentionsHome, GOV_PROJECTS, GOV_KINDS_RX: GOV_KINDS.map(([, , re]) => re), travelChoice, travelPick, travelLevel, fullAddress, TRAVEL_Q, RESTRICTION_Q, OFFICE_Q, NEEDS, inMetro, raceChoice, schoolKeyword, DEFAULT_LOCATION, DEFAULT_OFFICE_METRO });
 })();

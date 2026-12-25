@@ -1,0 +1,126 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Careers at Brambleton</title>
+<!-- The submitted toast with an embedded Greenhouse form (fake data, fictional Brambleton): a company page without our scripts around a real iframe whose page changes to the confirmation. One toast, in the company page; in the frame itself only when the company page can't take it. -->
+<style>body{margin:0}iframe{border:0;width:100%;height:2000px;display:block}</style>
+</head>
+<body>
+<h1>Careers</h1>
+<iframe id="f"></iframe><iframe id="g" style="height:300px"></iframe>
+<pre id="out"></pre>
+<template id="t"><!doctype html><html><head><meta charset="utf-8"><title>Job Application for Data Engineer at Brambleton</title>
+<script>
+window.__logs = [];
+window.__errors = [];
+const origLog = console.log;
+console.log = (...a) => {
+  if (a[0] === "[autofill]") window.__logs.push(a.slice(1).map((x) => (typeof x === "string" ? x : JSON.stringify(x))).join(" "));
+  origLog(...a);
+};
+window.addEventListener("error", (e) => window.__errors.push("error: " + e.message + " @ " + (e.filename || "").split("/").pop() + ":" + e.lineno));
+window.addEventListener("unhandledrejection", (e) => window.__errors.push("rejection: " + (e.reason && e.reason.stack || e.reason)));
+const STORE = parent.__STORE ||= {
+  profile: { firstName: "Test", lastName: "Applicant", email: "test@example.com", answers: { workAuth: "Yes" }, eeo: {}, api: {} },
+  settings: { useAI: false, learn: true, drafts: false },
+  learned: [],
+};
+let onMsg = null;
+// The real worker runs in this frame (the worker stand-in below); it sees this frame as 7 or 8 and reaches the top page only as
+// Chrome would: no content script there, but it may inject a function (parent.__grant = the activeTab grant).
+window.__bgSender = { tab: { id: 1, url: "https://careers.brambleton.example/jobs" }, frameId: frameElement.id === "f" ? 7 : 8 };
+window.__bgChrome = {
+  tabs: { sendMessage: async () => { throw new Error("Could not establish connection. Receiving end does not exist."); }, get: async () => ({ active: true }) },
+  scripting: { executeScript: async ({ func, args }) => { if (!parent.__grant) throw new Error("Cannot access contents of the page."); return [{ result: parent.eval("(" + func + ")")(...args) }]; } },
+};
+parent.__send = (m) => window.__bgSend(m);
+window.chrome = {
+  storage: {
+    local: {
+      get: async (keys) => {
+        const ks = typeof keys === "string" ? [keys] : Array.isArray(keys) ? keys : Object.keys(keys || {});
+        const out = {};
+        for (const k of ks) if (STORE[k] !== undefined) out[k] = JSON.parse(JSON.stringify(STORE[k]));
+        return out;
+      },
+      set: async (o) => void Object.assign(STORE, JSON.parse(JSON.stringify(o))),
+    },
+    onChanged: { addListener: () => {} },
+  },
+  runtime: { id: "test-extension", onMessage: { addListener: (fn) => (onMsg = fn) }, sendMessage: async (m) => { if (!/^(TRACK_|FILL_DONE)/.test(m.type)) return {}; while (!window.__bgSend) await new Promise((r) => setTimeout(r, 5)); return window.__bgSend(m); } }, // the page's scripts load before the worker stand-in
+};
+window.__runFill = () => new Promise((res) => onMsg({ type: "FILL" }, {}, res));
+</script>
+</head><body>
+<div id="page">PAGE</div>
+<script>window.AAF_TEST_URL = parent.__url; window.AAF_TEST_TRUSTED_EVENTS = true; document.querySelector("form")?.addEventListener("submit", (e) => e.preventDefault());</script>
+<!--SCRIPTS-->
+<!--BACKGROUND-->
+</body></html></template>
+<script>
+window.__errors = [];
+window.addEventListener("error", (e) => window.__errors.push("error: " + e.message));
+// The company page's isolated world: what an injected function sees.
+window.chrome = { runtime: { sendMessage: (m) => window.__send(m) }, storage: { onChanged: { addListener() {}, removeListener() {} } } };
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const lines = [];
+const sub = (d = document) => d.getElementById("aaf-submitted-toast");
+const text = (h) => { const r = h.shadowRoot; return r.querySelector(".msg").textContent + [...r.querySelectorAll("button")].map((x) => " [" + (x.className === "x" ? "Close" : x.textContent) + "]").join(""); };
+const now = (d = document) => (d.getElementById("aaf-done-toast") ? "Done toast" : "") + (d.getElementById("aaf-done-toast") && sub(d) ? " AND " : "") + (sub(d) ? "toast: " + text(sub(d)) : "") || "no toast";
+const FORM = '<form id="application-form"><div class="field-wrapper"><label for="first_name">First Name</label><input id="first_name" type="text"></div><div class="field-wrapper"><label for="last_name">Last Name</label><input id="last_name" type="text"></div><button type="submit" id="submit">Submit application</button></form>';
+const THANKS = "<h1>Thank you for applying.</h1><p>Your application has been received.</p>";
+const f = document.getElementById("f"), g = document.getElementById("g");
+const load = (fr, job, html) => new Promise((res) => {
+  window.__url = "https://boards.greenhouse.io/embed/job_app?for=brambleton&token=430000" + job;
+  fr.onload = res;
+  fr.srcdoc = document.getElementById("t").innerHTML.replace("PAGE", () => html);
+});
+const show = async (what, ms) => {
+  await sleep(ms);
+  for (const w of [f, g]) for (const l of w.contentWindow.__logs?.splice(0) || []) if (/submitted toast|tracker:/.test(l)) lines.push("LOG " + what + ": " + (w === f ? "" : "(second frame) ") + l);
+  for (const w of [f, g]) for (const e of w.contentWindow.__errors?.splice(0) || []) lines.push("ERR " + e);
+  lines.push("FIELD " + what + ": = company page: " + now() + " | frame: " + now(f.contentDocument) + " | second frame: " + (g.contentDocument?.body ? now(g.contentDocument) : "no toast") + " | tracker: " + (window.__STORE?.applications || []).map((e) => e.status).join());
+};
+const close = (d) => d.getElementById("aaf-done-toast")?.shadowRoot.querySelector(".x").click();
+setTimeout(async () => {
+  try {
+    for (const [name, job, grant] of [["granted", 1, true], ["no grant", 2, false]]) {
+      window.__grant = grant;
+      await load(f, job, FORM);
+      await sleep(300);
+      await f.contentWindow.__runFill();
+      await show(name + ": filled", 300);
+      close(document);
+      close(f.contentDocument);
+      f.contentDocument.getElementById("submit").click();
+      await sleep(200);
+      await load(f, job, THANKS);
+      await load(g, 9, "<p>Another frame of the same board</p>");
+      await show(name + ": the frame's confirmation", 2500);
+      if (!grant) {
+        const b = sub(f.contentDocument)?.getBoundingClientRect(), y = f.getBoundingClientRect().top;
+        lines.push("FIELD in the part of the frame on screen = " + (b ? (b.top + y >= 0 && b.bottom + y <= innerHeight ? "yes, " + Math.round(innerHeight - b.bottom - y) + "px from the bottom" : "no") : "none"));
+      }
+      if (grant) {
+        sub()?.shadowRoot.querySelector(".undo").click();
+        await show(name + ": Undo", 300);
+      }
+      await load(f, job, THANKS);
+      await show(name + ": the frame reloaded", 7000);
+    }
+    // The Done toast still open in the company page.
+    window.__grant = true;
+    await load(f, 3, FORM);
+    await sleep(300);
+    await f.contentWindow.__runFill();
+    f.contentDocument.getElementById("submit").click();
+    await sleep(200);
+    await load(f, 3, THANKS);
+    await show("Done open in the company page", 1500);
+  } catch (e) { window.__errors.push("run: " + e.stack); }
+  document.getElementById("out").textContent = "@@BEGIN\n" + [...lines, ...window.__errors.map((e) => "ERR " + e)].join("\n") + "\n@@END";
+}, 500);
+</script>
+</body>
+</html>

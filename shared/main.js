@@ -511,7 +511,7 @@
         const LRW = globalThis.AAF_LEARN_RULES;
         const why = (x) => {
           const scope = x.company || LRW?.backfillScope(x)?.company;
-          return AAF.learnBlock(x.q, x.type, x.a, x.company) || (LRW?.entryCategory(x).blocked ? `category set to ${x.category}` : LRW?.garbledCompany(x) ? "garbled, re-check" : x.pending && !state.settings.learnNoReview ? "pending review" : !x.company && /\[company\]/.test(x.q || "") ? "company name lost (old general entry)" : scope ? `only for ${scope}` : LRW?.employerSelfRef(x.q || "") ? 'says "our" / "we" with no company kept (old general entry)' : "?");
+          return AAF.learnBlock(x.q, x.type, x.a, x.company, x.ruleGaveUp) || (LRW?.entryCategory(x).blocked ? `category set to ${x.category}` : LRW?.garbledCompany(x) ? "garbled, re-check" : x.pending && !state.settings.learnNoReview ? "pending review" : !x.company && /\[company\]/.test(x.q || "") ? "company name lost (old general entry)" : scope ? `only for ${scope}` : LRW?.employerSelfRef(x.q || "") ? 'says "our" / "we" with no company kept (old general entry)' : "?");
         };
         dbg(`learned answers: ${stored.length - learned.length} not used (${[...new Set(stored.filter((x) => !learned.includes(x)).map(why))].join(", ")})`);
       }
@@ -528,7 +528,7 @@
       document.querySelectorAll("[data-wdaf-gave-up]").forEach((c) => delete c.dataset.wdafGaveUp);
       namedLogged.clear();
       AAF.filledThisRun = [];
-      AAF.run = { filled: new Set(), kept: new Set(), extra: 0, handled: new Set(), noMatch: new Set(), startedAt: Date.now() };
+      AAF.run = { filled: new Set(), kept: new Set(), extra: 0, handled: new Set(), noMatch: new Set(), ruleFailed: new Set(), startedAt: Date.now() };
       AAF.reloading = false;
       const tFill = AAF.fillClock.start();
       toast("Filling…");
@@ -608,6 +608,7 @@
 
       const questions = [];
       const filledKeys = new Set();
+      const learnedInstead = new Set(); // your learned answer, because the rule's matched no option: the retry leaves it
       // A queue, not a one-time list: answering a question can reveal a follow-up (DataPilot: "If hired,
       // can you provide proof of eligibility?" appears only after "Are you legally permitted to work..." =
       // Yes, and was never discovered). A MutationObserver notes new elements; before the next field the
@@ -699,6 +700,8 @@
           if (/skills|not on this step/.test(skip)) AAF.handled(f);
           continue;
         }
+        // "... the certification listed in the job description": the rule reads the posting (once per page).
+        if (!ctx.job && LR?.postingRequirement?.(f.label)) ctx.job = await AAF.jobInfo();
         const t = profileTarget(f);
         if (t && typeof t === "object" && !t.empty) {
           const lh = findLearned(f.label, stored);
@@ -812,6 +815,19 @@
               markFilled(f, tt, true);
             } else markFilled(f, tt);
           }
+          // The rule's answer matched no option: it didn't answer. Your own answer to this question is learned then
+          // (learning.js, `ruleFailed`), and reused here.
+          if (!ok && !f.clickFailed) {
+            AAF.run.ruleFailed.add(`${f.type}|${f.nl}`);
+            const hit = AAF.findLearnedFor(f, learned.filter((x) => x.ruleGaveUp));
+            if (hit && (await setField(f, AAF.learnedFill(f, hit)))) {
+              dbg(`learned answer used, the rule's answer matched no option: "${String(hit.a).slice(0, 60)}" (${AAF.learnedScope(hit) ? `for ${AAF.learnedScope(hit)}` : "general"}), blue so you double-check: ${f.label.slice(0, 80)}`);
+              filledKeys.add(f.key);
+              learnedInstead.add(f.key);
+              mark(f, "review");
+              stats.review++;
+            }
+          }
           // Not filled yet: the retry pass below handles it (and marks it yellow if that fails too).
           continue;
         }
@@ -849,13 +865,15 @@
           const rel = AAF.isRelationshipQ(f.label);
           if (rel) dbg(`relationships: your learned answer "${hit.a}" (${AAF.learnedScope(hit) ? `for ${AAF.learnedScope(hit)}` : "general"}), blue so you double-check: ${f.label.slice(0, 80)}`);
           // One that can go stale ("previously applied", "how many companies"): blue too.
-          const stale = !rel && globalThis.AAF_LEARN_RULES?.staleLearned(f.label);
+          const gave = !rel && hit.ruleGaveUp;
+          if (gave) dbg(`learned answer "${hit.a}", kept when no rule answered this (${AAF.learnedScope(hit) ? `for ${AAF.learnedScope(hit)}` : "general"}), blue so you double-check: ${f.label.slice(0, 80)}`);
+          const stale = !rel && !gave && globalThis.AAF_LEARN_RULES?.staleLearned(f.label);
           if (stale) dbg(`learned answer "${hit.a}" may be out of date (${AAF.learnedScope(hit) ? `for ${AAF.learnedScope(hit)}` : "general"}), blue so you double-check: ${f.label.slice(0, 80)}`);
           // Your own free text from an earlier application to this company (learned at submit): written for that role,
           // blue so you check it fits this one.
-          const free = !rel && !stale && !["radio", "checkgroup", "dropdown", "checkbox"].includes(hit.type) && (hit.type === "textarea" || String(hit.a).length > 150);
+          const free = !rel && !gave && !stale && !["radio", "checkgroup", "dropdown", "checkbox"].includes(hit.type) && (hit.type === "textarea" || String(hit.a).length > 150);
           if (free) dbg(`learned answer: your own text from an earlier ${AAF.learnedScope(hit)} application, blue so you check it fits this role: ${f.label.slice(0, 80)}`);
-          if (reviewAll || rel || stale || free) { mark(f, "review"); stats.review++; }
+          if (reviewAll || rel || gave || stale || free) { mark(f, "review"); stats.review++; }
           continue;
         }
         // EEO / demographic, relationship and product-usage questions: never Claude or drafts; yours (the
@@ -918,7 +936,7 @@
       };
       AAF.setStep("Checking answers");
       for (const f of scan()) {
-        if (skippable(f)) continue;
+        if (skippable(f) || learnedInstead.has(f.key)) continue;
         const t = profileTarget(f);
         if (!t || t === SKIP || t === ATTEST || t === NEEDS || t.empty || done(f, t.value)) continue;
         // The first try saw the options and none matched (a location list of countries, a Yes / No list the school rule
@@ -936,6 +954,7 @@
           continue;
         }
         if ((await setField(f, t.value)) && done(f, t.value)) {
+          AAF.run.ruleFailed.delete(`${f.type}|${f.nl}`);
           // Filled earlier in this run, then lost (a re-render: Vellum's survey reset a main-form answer).
           if (filledKeys.has(f.key)) {
             if (["radio", "checkgroup", "checkbox"].includes(f.type)) dbg(`re-registered: ${f.label.slice(0, 80)}`);

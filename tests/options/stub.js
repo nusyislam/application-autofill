@@ -89,6 +89,7 @@
     "import-cancel": full(),
     "start-date": full(),
     travel: full(),
+    referred: full(),
     summary: full(),
     nav: { ...full(), learned: [...structuredClone(LEARNED), { q: "Do you hold a Test certification?", a: "No", type: "radio", at: 2, pending: true }, { q: "Which test team interests you?", a: "Platform", type: "dropdown", at: 3, pending: true }] },
     "nav-narrow": { ...full(), learned: [...structuredClone(LEARNED), { q: "Do you hold a Test certification?", a: "No", type: "radio", at: 2, pending: true }, { q: "Which test team interests you?", a: "Platform", type: "dropdown", at: 3, pending: true }] },

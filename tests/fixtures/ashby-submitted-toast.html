@@ -1,0 +1,153 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Machine Learning Engineer @ Kestrel Labs</title>
+<!-- The submitted toast on the same page (fake data, fictional Kestrel Labs): the Done toast still open, gone, Undo, a page button in its corner, hover, set by hand in Options. -->
+<script>
+window.__logs = [];
+window.__errors = [];
+const origLog = console.log;
+console.log = (...a) => {
+  if (a[0] === "[autofill]") window.__logs.push(a.slice(1).map((x) => (typeof x === "string" ? x : JSON.stringify(x))).join(" "));
+  origLog(...a);
+};
+window.addEventListener("error", (e) => window.__errors.push("error: " + e.message + " @ " + (e.filename || "").split("/").pop() + ":" + e.lineno));
+window.addEventListener("unhandledrejection", (e) => window.__errors.push("rejection: " + (e.reason && e.reason.stack || e.reason)));
+const STORE = {
+  profile: { firstName: "Test", lastName: "Applicant", email: "test@example.com", answers: { workAuth: "Yes" }, eeo: {}, api: {} },
+  settings: { useAI: false, learn: true, drafts: false },
+  learned: [],
+};
+let onMsg = null;
+const onStore = new Set();
+window.chrome = {
+  storage: {
+    local: {
+      get: async (keys) => {
+        const ks = typeof keys === "string" ? [keys] : Array.isArray(keys) ? keys : Object.keys(keys || {});
+        const out = {};
+        for (const k of ks) if (STORE[k] !== undefined) out[k] = JSON.parse(JSON.stringify(STORE[k]));
+        return out;
+      },
+      set: async (o) => {
+        const c = Object.fromEntries(Object.entries(o).filter(([k, v]) => JSON.stringify(STORE[k]) !== JSON.stringify(v)).map(([k, v]) => [k, { newValue: v }]));
+        Object.assign(STORE, JSON.parse(JSON.stringify(o)));
+        if (Object.keys(c).length) for (const fn of [...onStore]) setTimeout(() => fn(c, "local"), 0);
+      },
+    },
+    onChanged: { addListener: (fn) => onStore.add(fn), removeListener: (fn) => onStore.delete(fn) },
+  },
+  runtime: { id: "test-extension", onMessage: { addListener: (fn) => (onMsg = fn) }, sendMessage: async (m) => (/^TRACK_/.test(m.type) ? undefined : {}) }, // no worker yet: no reply
+};
+window.__runFill = () => new Promise((res) => onMsg({ type: "FILL" }, {}, res));
+</script>
+</head>
+<body>
+
+<div id="page">
+<p>Thank you for applying to Kestrel Labs. Please answer every question below.</p>
+<div class="ashby-application-form-container"><div class="ashby-application-form-section-container">
+  <div class="ashby-application-form-field-entry" data-field-path="_systemfield_name"><label class="ashby-application-form-question-title _required_1" for="_systemfield_name">Name</label><input class="ashby-application-form-input-text" id="_systemfield_name" name="_systemfield_name" type="text" required></div>
+  <div class="ashby-application-form-field-entry" data-field-path="_systemfield_email"><label class="ashby-application-form-question-title _required_1" for="_systemfield_email">Email</label><input class="ashby-application-form-input-text" id="_systemfield_email" name="_systemfield_email" type="text" required></div>
+</div></div>
+<div id="msg"></div>
+<button type="button" id="submit">Submit Application</button>
+</div>
+<pre id="out"></pre>
+<!--SCRIPTS-->
+<!--BACKGROUND-->
+<script>
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const lines = [];
+const sub = (d = document) => d.getElementById("aaf-submitted-toast");
+const text = (h) => { const r = h.shadowRoot; return r.querySelector(".msg").textContent + [...r.querySelectorAll("button")].map((x) => " [" + (x.className === "x" ? "Close" : x.textContent) + "]").join(""); };
+const now = (d = document) => (d.getElementById("aaf-done-toast") ? "Done toast" : "") + (d.getElementById("aaf-done-toast") && sub(d) ? " AND " : "") + (sub(d) ? "toast: " + text(sub(d)) : "") || "no toast";
+const status = () => (STORE.applications || []).map((e) => e.status + (e.submittedAt ? " " + e.submittedAt : "")).join() || "none";
+const show = async (what, ms = 300) => {
+  await sleep(ms);
+  for (const l of window.__logs.splice(0)) if (/submitted toast|tracker:/.test(l)) lines.push("LOG " + what + ": " + l);
+  lines.push("FIELD " + what + ": = " + now() + " | tracker: " + status().replace(new RegExp(new Date().toISOString().slice(0, 10) + "T[^,]*"), "today"));
+};
+const done = () => (document.getElementById("out").textContent = "@@BEGIN\n" + [...lines, ...window.__errors.map((e) => "ERR " + e)].join("\n") + "\n@@END");
+setTimeout(async () => {
+  window.AAF_TEST_TRUSTED_EVENTS = true; // fixtures can't make trusted events
+  const PAGE = document.getElementById("page").innerHTML;
+  const SUCCESS = '<div class="ashby-application-form-success-container"><h2>Success</h2><p>Your application was successfully submitted. We\'ll contact you if there are next steps.</p><input id="other"></div>';
+  const start = async (n) => {
+    document.getElementById("page").innerHTML = PAGE;
+    STORE.applications = [];
+    window.AAF_TEST_URL = "https://jobs.ashbyhq.com/kestrel-labs/0a1b2c3d-1111-4222-8333-44445555777" + n + "/application";
+    await window.__runFill();
+  };
+  const submit = async () => { document.getElementById("submit").click(); document.getElementById("page").innerHTML = SUCCESS; document.getElementById("other").focus(); };
+  const over = (a, b) => a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+  try {
+    await start(1);
+    await submit();
+    await show("Done open: confirmed", 2500);
+    await show("Done open: 20 s later", 20000);
+    // The Done toast timed out first.
+    await start(2);
+    await show("Done expired", 31000);
+    await submit();
+    await show("Done expired: confirmed", 2500);
+    const r = sub()?.getBoundingClientRect();
+    const live = sub()?.shadowRoot.querySelector('[role="status"][aria-live="polite"]');
+    lines.push("FIELD place = " + (r ? "right " + Math.round(innerWidth - r.right) + ", bottom " + Math.round(innerHeight - r.bottom) : "none"));
+    lines.push("FIELD focus = " + (document.activeElement.id || document.activeElement.tagName) + "; live region " + (live ? "yes" : "no"));
+    await show("Done expired: 9 s later", 9000);
+    // Closed by you, a page button in the corner, hovered.
+    await start(3);
+    document.getElementById("aaf-done-toast").shadowRoot.querySelector(".x").click();
+    const chat = Object.assign(document.createElement("button"), { textContent: "Chat with us" });
+    chat.style.cssText = "position:fixed;right:20px;bottom:20px;width:120px;height:40px";
+    document.body.appendChild(chat);
+    await submit();
+    await show("Done closed: confirmed", 2500);
+    const t = sub()?.getBoundingClientRect();
+    lines.push("FIELD over the page's button = " + (t ? (over(t, chat.getBoundingClientRect()) ? "covers it" : "clear, " + Math.round(chat.getBoundingClientRect().top - t.bottom) + "px above it") : "none"));
+    sub()?.dispatchEvent(new MouseEvent("mouseenter"));
+    await show("hovered: 20 s later", 20000);
+    sub()?.dispatchEvent(new MouseEvent("mouseleave"));
+    sub()?.shadowRoot.querySelector(".undo").focus();
+    await show("focused: 20 s later", 20000);
+    sub()?.shadowRoot.querySelector(".undo").blur();
+    await show("left alone: 9 s later", 9000);
+    chat.remove();
+    // Undo: the exact status and date before, and the page that still says so doesn't mark it again.
+    await start(4);
+    document.getElementById("aaf-done-toast").shadowRoot.querySelector(".x").click();
+    STORE.applications[0].submittedAt = "2026-11-02T17:00:00.000Z"; // an old date on a filled entry (an import)
+    await submit();
+    await show("Undo: before", 2500);
+    sub()?.shadowRoot.querySelector(".undo").click();
+    await show("Undo: pressed");
+    await show("Undo: 8 s later", 8000);
+    // Submitted again for real after the Undo.
+    document.getElementById("page").innerHTML = PAGE;
+    await submit();
+    await show("Undo, then a new submit click", 2500);
+    sub()?.shadowRoot.querySelector(".x").click();
+    await show("closed");
+    // By hand in Options, and a job that already is submitted.
+    await start(5);
+    document.getElementById("aaf-done-toast").shadowRoot.querySelector(".x").click();
+    await chrome.storage.local.set({ applications: STORE.applications.map((e) => ({ ...e, status: "submitted", submittedAt: "2026-12-02T17:00:00.000Z" })) });
+    await show("Options: set by hand", 3000);
+    await submit();
+    await show("already submitted: confirmed again", 2500);
+    // Refilled while the toast is up: the Done toast takes over.
+    await start(6);
+    document.getElementById("aaf-done-toast").shadowRoot.querySelector(".x").click();
+    await submit();
+    await show("refill: before", 2500);
+    document.getElementById("page").innerHTML = PAGE;
+    await window.__runFill();
+    await show("refill: Done toast only");
+  } catch (e) { window.__errors.push("run: " + e.stack); }
+  done();
+}, 500);
+</script>
+</body>
+</html>

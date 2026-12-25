@@ -1108,11 +1108,12 @@ ashby-learn-real :: learned: Have you taken part in enterprise customer security
 ashby-learn-real :: learned: To the best of your knowledge, are you a referral of a curre => = "No" company=tallowmere pending
 ashby-learn-real :: learned: What type of role are you looking for? => = "Full-Time" company=- pending
 ashby-learn-real :: learned: What would you want to work on first at Tallowmere? => company=tallowmere pending
-ashby-learn-real :: learned count: => 4
+ashby-learn-real :: learned: This role involves travel to partner sites for launches and  => = "I can travel with some limits, such as advance notice or trip length" company=- pending
+ashby-learn-real :: learned count: => 5
 ashby-learn-real :: check: submit => clicks 1, prevented false
 ashby-learn-real :: fill 2: To the best of your knowledge, are you a referral of a curre => = "No" mark=review
 ashby-learn-real :: fill 2: Have you taken part in enterprise customer security reviews, => = "Yes"
-ashby-learn-real :: fill 2: This role involves travel to partner sites for launches and  => = "" mark=needs
+ashby-learn-real :: fill 2: This role involves travel to partner sites for launches and  => = "I can travel with some limits, such as advance notice or trip length" mark=review
 ashby-learn-real :: !LOG => sensitive field skipped
 ashby-learn-real :: !LOG => search "New York"
 ashby-learn-real :: !LOG => questions sent, model stub-model, 3 answers
@@ -1383,3 +1384,194 @@ workable-tracker :: confirmed again: #1 => interviewing | submitted date set
 workable-tracker :: !LOG => couldn't save
 workable-tracker :: !LOG => isn't in the tracker
 workable-tracker :: !LOG => tracker: failed
+
+# An apply step whose own header reads like a search page: answers are learned (they were refused as job search page).
+workday-learn-apply :: learned count: => 3
+workday-learn-apply :: !LOG => job search page
+workday-learn-apply :: application page by its form alone => true
+workday-learn-apply :: fill 2: To the best of your knowledge, are you a referral of a curre => "No" mark=review
+workday-learn-apply :: fill 2: Which programming language do you use most often? => "Python" mark=review
+workday-learn-apply :: page with a form: /en-US/External/job/New-York/Analyst_R100/apply/applyManually => not a search page
+workday-learn-apply :: page with a form: /en-US/Search/job/New-York/Analyst_R100/apply => not a search page
+workday-learn-apply :: page no form: /en-US/External/job/New-York/Analyst_R100/apply/applyManually => not a search page
+workday-learn-apply :: page no form: /en-US/Search/job/New-York/Analyst_R100/apply => not a search page
+# A real Workday search page: nothing is learned.
+workday-jobsearch :: job search page => true
+workday-jobsearch :: learned => []
+# A referral of a Senior Commercial Person (SCP): a relationship, learned for that company, reused.
+workday-learn-scp :: learned: To the best of your knowledge, are you a referral of a curre => = "No" company=fernmoor pending
+workday-learn-scp :: learned: To the best of your knowledge, are you a relative of a curre => = "No" company=fernmoor pending
+workday-learn-scp :: fill 2: To the best of your knowledge, are you a referral of a curre => = "No" mark=review
+workday-learn-scp :: fill 2: To the best of your knowledge, are you a relative of a curre => = "No" mark=review
+workday-learn-scp :: category: To the best of your knowledge, are you a referral of a current Senior Commercial Person (SCP)(1)? => none (learned)
+workday-learn-scp :: category: Are you a referral or relative of a senior commercial person? => none (learned)
+workday-learn-scp :: category: Are you a relative of a current SCP? => none (learned)
+workday-learn-scp :: category: Were you referred by a current employee? => recruiting status
+workday-learn-scp :: !LOG => classified referral
+workday-learn-scp :: !LOG => only for scp
+# Options "Referred by an employee": No (also when never saved) answers; Leave for me / Yes / your own Yes leave them.
+greenhouse-referred :: not saved yet: Were you referred to this role by a current Wrenford Capital => "No" mark=review
+greenhouse-referred :: not saved yet: If so, please provide their name => "N/A" mark=review
+greenhouse-referred :: not saved yet: Were you referred by an employee? => "I was not referred" mark=review
+greenhouse-referred :: not saved yet: Is the referrer aware they are being cited as a referral sou => "N/A" mark=review
+greenhouse-referred :: not saved yet: Does the referrer know you are applying? => "" mark=-
+greenhouse-referred :: not saved yet: Referrer's name => "N/A" mark=review
+greenhouse-referred :: not saved yet: Relationship to referrer => "N/A" mark=review
+greenhouse-referred :: not saved yet: Were you referred by a current employee? If so, please provi => "No" mark=review
+greenhouse-referred :: not saved yet: Referred by = => "N/A" mark=review
+greenhouse-referred :: not saved yet: Employee Referral => "No" mark=review
+greenhouse-referred :: not saved yet: If you were referred to this role by a Wrenford employee, pl => "N/A" mark=review
+greenhouse-referred :: not saved yet: Are you a referral or relative of a current Wrenford Capital => "" mark=needs
+greenhouse-referred :: not saved yet: Were you referred by a client or a government official? => "" mark=needs
+greenhouse-referred :: Leave for me: Were you referred to this role by a current Wrenford Capital => "" mark=needs
+greenhouse-referred :: Leave for me: If so, please provide their name => "" mark=-
+greenhouse-referred :: Leave for me: Were you referred by an employee? => "" mark=needs
+greenhouse-referred :: Leave for me: Is the referrer aware they are being cited as a referral sou => "" mark=needs
+greenhouse-referred :: Leave for me: Does the referrer know you are applying? => "" mark=-
+greenhouse-referred :: Leave for me: Referrer's name => "" mark=needs
+greenhouse-referred :: Leave for me: Relationship to referrer => "" mark=needs
+greenhouse-referred :: Leave for me: Were you referred by a current employee? If so, please provi => "" mark=needs
+greenhouse-referred :: Leave for me: Referred by = => "" mark=needs
+greenhouse-referred :: Leave for me: Employee Referral => "" mark=needs
+greenhouse-referred :: Leave for me: If you were referred to this role by a Wrenford employee, pl => "" mark=-
+greenhouse-referred :: Leave for me: Are you a referral or relative of a current Wrenford Capital => "" mark=needs
+greenhouse-referred :: Leave for me: Were you referred by a client or a government official? => "" mark=needs
+greenhouse-referred :: Yes: Were you referred to this role by a current Wrenford Capital => "" mark=needs
+greenhouse-referred :: Yes: If so, please provide their name => "" mark=-
+greenhouse-referred :: Yes: Were you referred by an employee? => "" mark=needs
+greenhouse-referred :: Yes: Is the referrer aware they are being cited as a referral sou => "" mark=needs
+greenhouse-referred :: Yes: Does the referrer know you are applying? => "" mark=-
+greenhouse-referred :: Yes: Referrer's name => "" mark=needs
+greenhouse-referred :: Yes: Relationship to referrer => "" mark=needs
+greenhouse-referred :: Yes: Were you referred by a current employee? If so, please provi => "" mark=needs
+greenhouse-referred :: Yes: Referred by = => "" mark=needs
+greenhouse-referred :: Yes: Employee Referral => "" mark=needs
+greenhouse-referred :: Yes: If you were referred to this role by a Wrenford employee, pl => "" mark=-
+greenhouse-referred :: Yes: Are you a referral or relative of a current Wrenford Capital => "" mark=needs
+greenhouse-referred :: Yes: Were you referred by a client or a government official? => "" mark=needs
+greenhouse-referred :: No, but you said Yes: Were you referred to this role by a current Wrenford Capital => "Yes"
+greenhouse-referred :: No, but you said Yes: If so, please provide their name => "" mark=-
+greenhouse-referred :: No, but you said Yes: Were you referred by an employee? => "" mark=needs
+greenhouse-referred :: No, but you said Yes: Is the referrer aware they are being cited as a referral sou => "" mark=needs
+greenhouse-referred :: No, but you said Yes: Does the referrer know you are applying? => "" mark=-
+greenhouse-referred :: No, but you said Yes: Referrer's name => "" mark=needs
+greenhouse-referred :: No, but you said Yes: Relationship to referrer => "" mark=needs
+greenhouse-referred :: No, but you said Yes: Were you referred by a current employee? If so, please provi => "" mark=needs
+greenhouse-referred :: No, but you said Yes: Referred by = => "" mark=needs
+greenhouse-referred :: No, but you said Yes: Employee Referral => "" mark=needs
+greenhouse-referred :: No, but you said Yes: If you were referred to this role by a Wrenford employee, pl => "" mark=-
+greenhouse-referred :: No, but you said Yes: Are you a referral or relative of a current Wrenford Capital => "" mark=needs
+greenhouse-referred :: No, but you said Yes: Were you referred by a client or a government official? => "" mark=needs
+greenhouse-referred :: !LOG => questions sent, model
+# A prefilled broader option that contains your field, your field not listed: kept, blue.
+greenhouse-prefill :: Discipline => "Engineering" mark=review
+greenhouse-prefill :: Major => "Computer Engineering"
+greenhouse-prefill :: Field of Study => "Computer Science"
+# Contractor / third-party questions: No when the company isn't in the work history; in it = yours, learned for that
+# company. Rule-owned categories are learned when the rule gave no answer; pay, EEO, AI usage, start dates never.
+workday-contractor :: fill 1: Are you currently working, or have you worked, as third part => = "No" mark=review
+workday-contractor :: fill 1: Have you ever been a contingent worker, temp, consultant or => = "No" mark=review
+workday-contractor :: fill 1: How many years of relevant experience do you have? => = "Select One" mark=needs
+workday-contractor :: fill 1: Are you willing to travel for work? => = "Select One" mark=needs
+workday-contractor :: fill 1: Have you ever been employed by Fernmoor Bank? => = "No" mark=review
+workday-contractor :: fill 1: Would you be willing to work as an independent contractor fo => = "Select One" mark=needs
+workday-contractor :: learned: Are you currently working, or have you worked, as third part => = "Yes" company=northwind pending
+workday-contractor :: learned: How many years of relevant experience do you have? => = "2-3 years" company=fernmoor pending
+workday-contractor :: learned: Are you willing to travel for work? => = "Overnight trips" company=- pending
+workday-contractor :: learned count: => 3
+workday-contractor :: fill 2: How many years of relevant experience do you have? => = "2-3 years" mark=review
+workday-contractor :: fill 2: Are you willing to travel for work? => = "Overnight trips" mark=review
+workday-contractor :: fill 2: What are your salary expectations? => = "Select One" mark=needs
+workday-contractor :: fill 2: Have you ever been employed by Fernmoor Bank? => = "No" mark=review
+workday-contractor :: category: How many years of experience do you have with Python? => years of experience
+workday-contractor :: gave up: How many years of experience do you have with Python? => none (learned)
+workday-contractor :: gave up: Are you currently pursuing a degree? => none (learned)
+workday-contractor :: gave up: What are your salary expectations? => compensation
+workday-contractor :: gave up: What is your gender? => EEO / self-identification
+workday-contractor :: gave up: Have you used AI tools to complete this application? => AI / tool usage disclosure
+workday-contractor :: gave up: When can you start? => availability
+workday-contractor :: wording: Have you worked for Fernmoor Bank as a contractor? => answer ["No"]
+workday-contractor :: wording: Are you currently a contract worker at Northwind? => left for you
+workday-contractor :: wording: Have you previously provided services as an agency worker for Fernmoor Bank? => answer ["No"]
+workday-contractor :: wording: Are you currently a temporary employee of Fernmoor Bank? => answer ["No"]
+workday-contractor :: wording: Are you currently working as an independent contractor for another company? => left for you
+workday-contractor :: wording: Do you have experience managing contractors for large projects? => no rule
+workday-contractor :: wording: Do you have experience as a consultant for financial clients? => no rule
+workday-contractor :: !LOG => skipped (previous employment
+# A certification / clearance "listed in the job description": from the posting; never Claude, never learned.
+workday-cert-none :: fill 1: Do you currently hold, or are you in the process of obtainin => = "Not applicable. There is not
+workday-cert-none :: fill 2: Do you currently hold, or are you in the process of obtainin => = "Not applicable. There is not
+workday-cert-none :: fill 1: Do you currently hold an active security clearance? => = "No" mark=review
+workday-cert-none :: learned count: => 0
+workday-cert-none :: !LOG => questions sent, model
+workday-cert-clear :: fill 1: Do you currently hold, or are you in the process of obtainin => = "No" mark=review
+workday-cert-clear :: fill 2: Do you currently hold, or are you in the process of obtainin => = "No" mark=review
+workday-cert-clear :: fill 1: Do you currently hold an active security clearance? => = "No" mark=review
+workday-cert-clear :: learned count: => 0
+workday-cert-clear :: !LOG => questions sent, model
+workday-cert-cert :: fill 1: Do you currently hold, or are you in the process of obtainin => = "Select One" mark=needs
+workday-cert-cert :: fill 2: Do you currently hold, or are you in the process of obtainin => = "Select One" mark=needs
+workday-cert-cert :: fill 1: Do you currently hold an active security clearance? => = "No" mark=review
+workday-cert-cert :: learned count: => 0
+workday-cert-cert :: !LOG => questions sent, model
+workday-cert-unread :: fill 1: Do you currently hold, or are you in the process of obtainin => = "Select One" mark=needs
+workday-cert-unread :: fill 2: Do you currently hold, or are you in the process of obtainin => = "Select One" mark=needs
+workday-cert-unread :: fill 1: Do you currently hold an active security clearance? => = "No" mark=review
+workday-cert-unread :: learned count: => 0
+workday-cert-unread :: !LOG => questions sent, model
+workday-cert-none :: posting: Ability to obtain and maintain a TS/SCI is required. => => clearance
+workday-cert-none :: posting: Active CPA license required. => => certification
+workday-cert-none :: posting: Series 7 and 63 must be obtained within 90 days. => => certification
+workday-cert-none :: posting: This role does not require a security clearance. => => nothing
+workday-cert-none :: posting: A clearance is not required. => => nothing
+workday-cert-none :: posting: Security+ certification preferred. => => nothing
+workday-cert-none :: posting: Must have a valid driver's license. => => certification
+workday-cert-none :: posting: Customs clearance paperwork is handled by another team. => => nothing
+workday-cert-none :: posting: Experience with open source licenses. => => nothing
+workday-cert-none :: posting: Public trust eligibility needed. => => clearance
+
+# The submitted toast: a job the page confirmed, with the Done toast no longer on screen. Never both; Undo restores exactly.
+ashby-submitted-toast :: Done open: confirmed: = => = Done toast | tracker: submitted today
+ashby-submitted-toast :: Done open: 20 s later: = => = Done toast | tracker: submitted today
+ashby-submitted-toast :: Done expired: = => = no toast | tracker: filled
+ashby-submitted-toast :: Done expired: confirmed: = => Marked submitted: Kestrel Labs / Machine Learning Engineer [Undo] [Close] | tracker: submitted today
+ashby-submitted-toast :: place => right 16, bottom 16
+ashby-submitted-toast :: focus => other; live region yes
+ashby-submitted-toast :: Done expired: 9 s later => = no toast
+ashby-submitted-toast :: Done closed: confirmed: = => Marked submitted: Kestrel Labs / Machine Learning Engineer [Undo] [Close]
+ashby-submitted-toast :: over the page's button => clear, 12px above it
+ashby-submitted-toast :: hovered: 20 s later => Marked submitted: Kestrel Labs / Machine Learning Engineer [Undo] [Close]
+ashby-submitted-toast :: focused: 20 s later => Marked submitted: Kestrel Labs / Machine Learning Engineer [Undo] [Close]
+ashby-submitted-toast :: left alone: 9 s later => = no toast
+ashby-submitted-toast :: Undo: before => Marked submitted: Kestrel Labs / Machine Learning Engineer [Undo] [Close] | tracker: submitted 2026-11-02T17:00:00.000Z
+ashby-submitted-toast :: Undo: pressed => Undone: back to filled [Close] | tracker: filled 2026-11-02T17:00:00.000Z
+ashby-submitted-toast :: Undo: 8 s later => = no toast | tracker: filled 2026-11-02T17:00:00.000Z
+ashby-submitted-toast :: Undo, then a new submit click => Marked submitted: Kestrel Labs / Machine Learning Engineer [Undo] [Close]
+ashby-submitted-toast :: closed => = no toast
+ashby-submitted-toast :: Options: set by hand => = no toast | tracker: submitted 2026-12-02
+ashby-submitted-toast :: already submitted: confirmed again => = no toast | tracker: submitted 2026-12-02
+ashby-submitted-toast :: refill: before => Marked submitted: Kestrel Labs / Machine Learning Engineer [Undo] [Close]
+ashby-submitted-toast :: refill: Done toast only => = Done toast |
+ashby-submitted-toast :: !LOG => Done toast AND
+greenhouse-submitted-toast :: confirmation 1: = => Marked submitted: Brambleton / Data Engineer [Undo] [Close] | tracker: submitted
+greenhouse-submitted-toast :: confirmation 1, reloaded: = => = no toast | tracker: submitted
+greenhouse-submitted-toast :: confirmation 2: = => Marked submitted: Brambleton / Data Engineer [Undo] [Close] | tracker: submitted
+greenhouse-submitted-toast :: Undo on it => Undone: back to filled [Close] | tracker: filled
+greenhouse-submitted-toast :: confirmation 2, reloaded after Undo => = no toast | tracker: filled
+greenhouse-submitted-toast :: confirmation 3, gone at once => Marked submitted: Brambleton / Data Engineer [Undo] [Close]
+greenhouse-submitted-toast :: the tab's next page => Marked submitted: Brambleton / Data Engineer [Undo] [Close]
+greenhouse-submitted-toast :: that page, reloaded => = no toast
+greenhouse-submitted-toast :: a page 3 minutes later => = no toast
+greenhouse-submitted-embed :: granted: filled => company page: Done toast | frame: no toast | second frame: no toast
+greenhouse-submitted-embed :: granted: the frame's confirmation => Marked submitted: Brambleton / Data Engineer [Undo] [Close] | frame: no toast | second frame: no toast | tracker: submitted
+greenhouse-submitted-embed :: granted: Undo => Undone: back to filled [Close] | frame: no toast | second frame: no toast | tracker: filled
+greenhouse-submitted-embed :: granted: the frame reloaded => company page: no toast | frame: no toast | second frame: no toast | tracker: filled
+greenhouse-submitted-embed :: no grant: the frame's confirmation => company page: no toast | frame: toast:
+greenhouse-submitted-embed :: no grant: the frame's confirmation => Marked submitted: Brambleton / Data Engineer [Undo] [Close] | second frame: no toast
+greenhouse-submitted-embed :: in the part of the frame on screen => yes
+greenhouse-submitted-embed :: no grant: the frame reloaded => company page: no toast | frame: no toast | second frame: no toast
+greenhouse-submitted-embed :: Done open in the company page => company page: Done toast | frame: no toast | second frame: no toast | tracker: filled,submitted,submitted
+yc-applied-undo :: loaded showing Applied => 90001 submitted (dated)
+yc-applied-undo :: loaded showing Applied => Marked submitted: Samplelabs / Engineer 1 [Undo] [Close]
+yc-applied-undo :: Undo => 90001 filled, 90002 interviewing, 90003 filled | toast: Undone: back to filled [Close]
+yc-applied-undo :: reloaded, still Applied => 90001 filled, 90002 interviewing, 90003 filled | no toast

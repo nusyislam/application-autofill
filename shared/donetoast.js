@@ -22,8 +22,10 @@
     const ID = "aaf-done-toast";
     document.getElementById(ID)?.remove();
     document.getElementById("aaf-progress")?.remove(); // the "Autofilling…" panel gives way to this toast
+    document.getElementById("aaf-submitted-toast")?.shadowRoot?.querySelector(".x")?.click(); // never both
     const host = document.createElement("div");
     host.id = ID;
+    if (data.track && data.track.key) host.dataset.key = data.track.key;
     host.style.cssText = "position:fixed;top:16px;right:16px;z-index:2147483647;";
     const root = host.attachShadow({ mode: "open" });
     root.innerHTML = `
@@ -236,6 +238,182 @@
       for (const m of marks.children) io.observe(m);
     }
     return true;
+  };
+
+  // The submitted toast: a job the page confirmed was marked submitted and the Done toast is gone (tracker.js
+  // showSubmitted). "Marked submitted: <company> / <role>", Undo, close. Self-contained like the others: background.js
+  // injects exactly this function into the top frame of an embedded form's tab.
+  // data: { key, name, was: { status, submittedAt }, submittedAt }; opts: { frame } (inside an iframe: in its visible part).
+  // Bottom right, never over the page's own buttons and links (or the Autofill button): raised above what it would cover,
+  // else further left. 8 s on screen, not counted while hovered, focused by keyboard or in a hidden tab. Returns "shown", or
+  // why it wasn't.
+  globalThis.AAF_SUBMITTED_TOAST = function showSubmittedToast(data, opts = {}) {
+    const ID = "aaf-submitted-toast";
+    const tell = async (msg) => {
+      try {
+        return (await chrome.runtime.sendMessage({ key: data.key, ...msg })) || null;
+      } catch {
+        return null;
+      }
+    };
+    // Seen = 2 s in a visible tab; until then the tab's next page would still show it (background.js).
+    let told = false;
+    const seen = () => {
+      if (!told) tell({ type: "TRACK_SEEN" });
+      told = true;
+    };
+    const old = document.getElementById(ID);
+    if (old && old.dataset.key === data.key && old.dataset.at === data.submittedAt) return "it is already on screen";
+    const done = document.getElementById("aaf-done-toast");
+    if (done && done.dataset.key === data.key) {
+      let ms = 0;
+      const t = setInterval(() => {
+        if (document.visibilityState === "visible" && (ms += 250) >= 2000) clearInterval(t), seen();
+      }, 250);
+      return "the Done toast is still open and shows it";
+    }
+    for (const h of [old, done]) h?.shadowRoot?.querySelector(".x")?.click(); // about another job
+    const host = document.createElement("div");
+    host.id = ID;
+    host.dataset.key = data.key;
+    host.dataset.at = data.submittedAt || "";
+    host.style.cssText = "position:fixed;left:0;top:0;width:max-content;z-index:2147483647;visibility:hidden;";
+    const root = host.attachShadow({ mode: "open" });
+    root.innerHTML = `
+      <style>
+        .box{font:13px/1.45 system-ui,sans-serif;max-width:min(300px,calc(100vw - 74px));overflow-wrap:anywhere;background:#fff;color:#111827;border:1px solid #e5e7eb;border-radius:10px;padding:10px 30px 10px 12px;box-shadow:0 6px 18px rgba(0,0,0,.18);position:relative}
+        button{all:unset;cursor:pointer}
+        button:focus-visible{outline:2px solid #2563eb;outline-offset:2px;border-radius:3px}
+        .x{position:absolute;top:6px;right:8px;color:#6b7280;font-size:15px;line-height:1}
+        .undo{color:#2563eb;text-decoration:underline;font-size:12px}
+        .msg{display:inline;margin-right:8px;color:#047857;font-weight:600}
+      </style>
+      <div class="box"><div class="msg" role="status" aria-live="polite"></div><button class="undo" title="Not submitted after all: back to what it was">Undo</button><button class="x" title="Close" aria-label="Close">&times;</button></div>`;
+    const msg = root.querySelector(".msg");
+    const undo = root.querySelector(".undo");
+    const x = root.querySelector(".x");
+    const text = `\u2713 Marked submitted: ${data.name || "this application"}`;
+    msg.textContent = text;
+    (document.documentElement || document.body).appendChild(host);
+    // A press here never reaches the page (a dialog that closes on any press outside it).
+    for (const type of ["pointerdown", "mousedown", "touchstart"]) host.addEventListener(type, (e) => e.stopPropagation());
+
+    // The part of this document on screen, in its own coordinates. An embedded frame is as tall as its form: only an
+    // IntersectionObserver knows which part shows, so it is asked again every second. No answer: near the frame's top.
+    let band = null;
+    let io = null;
+    const probe = document.createElement("div");
+    if (opts.frame && typeof IntersectionObserver === "function") {
+      probe.style.cssText = "position:fixed;inset:0;pointer-events:none;visibility:hidden;";
+      probe.setAttribute("aria-hidden", "true");
+      document.documentElement.appendChild(probe);
+      io = new IntersectionObserver((es) => {
+        band = es[es.length - 1].intersectionRect;
+        place();
+      });
+      io.observe(probe);
+    }
+    const GAP = 12, EDGE = 16, MIN = 8;
+    function place() {
+      const view = io ? band : { left: 0, top: 0, right: Math.min(innerWidth, document.documentElement.clientWidth || innerWidth), bottom: innerHeight };
+      const b = host.getBoundingClientRect();
+      let spot = null;
+      if (view && view.right - view.left > 0 && view.bottom - view.top > 0) {
+        const area = (view.right - view.left) * (view.bottom - view.top);
+        const els = [];
+        for (const el of document.querySelectorAll('button, a[href], [role="button"], input[type="submit"], input[type="button"], input[type="reset"], [data-aaf-ui]')) {
+          const r = el.getBoundingClientRect();
+          if (r.width < 1 || r.height < 1 || r.bottom <= view.top || r.top >= view.bottom || r.right <= view.left || r.left >= view.right || r.width * r.height > area / 2) continue;
+          const cs = getComputedStyle(el);
+          if (cs.visibility === "hidden" || Number(cs.opacity) === 0) continue;
+          els.push(r);
+          if (els.length >= 200) break;
+        }
+        const up = (list) => [...new Set(list)].sort((m, n) => m - n);
+        const rights = up([EDGE, ...els.map((r) => view.right - r.left + GAP)]).filter((v) => v >= EDGE && view.right - v - b.width >= view.left + MIN);
+        const bottoms = up([EDGE, ...els.map((r) => view.bottom - r.top + GAP)]).filter((v) => v >= EDGE && view.bottom - v - b.height >= view.top + MIN);
+        search: for (const rt of rights)
+          for (const bt of bottoms) {
+            const at = { left: view.right - rt - b.width, top: view.bottom - bt - b.height, right: view.right - rt, bottom: view.bottom - bt };
+            if (els.some((r) => at.left < r.right && r.left < at.right && at.top < r.bottom && r.top < at.bottom)) continue;
+            spot = at;
+            break search;
+          }
+      }
+      host.style.visibility = spot ? "visible" : "hidden";
+      if (spot) {
+        host.style.left = `${Math.round(spot.left)}px`;
+        host.style.top = `${Math.round(spot.top)}px`;
+      }
+      return !!spot;
+    }
+    let left = 8000;
+    let shownFor = 0;
+    let hover = false;
+    let last = Date.now();
+    let n = 0;
+    const onMove = () => place();
+    const close = () => {
+      clearInterval(timer);
+      removeEventListener("scroll", onMove, true);
+      removeEventListener("resize", onMove);
+      io?.disconnect();
+      probe.remove();
+      host.remove();
+      seen();
+    };
+    const timer = setInterval(() => {
+      const dt = Date.now() - last;
+      last = Date.now();
+      if (io && !band && n === 1) {
+        band = { left: 0, top: 0, right: innerWidth, bottom: Math.min(innerHeight, 400) };
+        place();
+      }
+      if (++n % 4 === 0) {
+        if (io) io.unobserve(probe), io.observe(probe);
+        else place();
+      }
+      if (document.visibilityState !== "visible" || host.style.visibility === "hidden") return;
+      if ((shownFor += dt) >= 2000) seen();
+      if (hover || root.activeElement?.matches(":focus-visible")) return;
+      if ((left -= dt) <= 0) close();
+    }, 250);
+    if (!io && !place()) {
+      told = true; // not seen: the tab's next page may still show it
+      close();
+      return "no spot free of the page's buttons";
+    }
+    // Filled in once it is on the page, so a screen reader hears a change of the live region.
+    msg.textContent = "";
+    setTimeout(() => {
+      if (!msg.textContent) msg.textContent = text;
+      place();
+    }, 50);
+    addEventListener("scroll", onMove, { capture: true, passive: true });
+    addEventListener("resize", onMove, { passive: true });
+    host.addEventListener("mouseenter", () => (hover = true));
+    host.addEventListener("mouseleave", () => (hover = false));
+    x.addEventListener("click", close);
+    undo.addEventListener("click", async () => {
+      if (undo.getAttribute("aria-disabled")) return;
+      undo.setAttribute("aria-disabled", "true");
+      const r = await tell({ type: "TRACK_UNDO", was: data.was });
+      if (!r || r.error) {
+        undo.removeAttribute("aria-disabled");
+        undo.textContent = "Couldn't save, try again";
+        left = 8000;
+        return void place();
+      }
+      const says = !r.entry ? "No longer in your list" : r.changed ? `Undone: back to ${r.entry.status}` : `Not changed: it is ${r.entry.status} now`;
+      console.log("[autofill]", `submitted toast: Undo: ${says}`);
+      const had = root.activeElement === undo;
+      undo.remove();
+      if (had) x.focus();
+      msg.textContent = says;
+      left = 4000;
+      place();
+    });
+    return "shown";
   };
 
   // The "Autofilling… <step>" panel with a Stop button, shown while a fill runs, in the toast's spot (top

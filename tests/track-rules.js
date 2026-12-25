@@ -85,6 +85,11 @@ eq("a refill changes the last-filled day only", [again.added, list.length, list[
 T.markSubmitted(list, T.keyOf({ url: GH }), day(6));
 eq("submitted", [list[0].status, T.dayOf(list[0].submittedAt)], ["submitted", "2026-11-06"]);
 eq("Undo: back to filled, no date", [T.undoSubmitted(list, T.keyOf({ url: GH })).changed, list[0].status, list[0].submittedAt], [true, "filled", ""]);
+const dated = [{ ...list[0], submittedAt: new Date(day(2)).toISOString() }];
+const before = { status: dated[0].status, submittedAt: dated[0].submittedAt };
+T.markSubmitted(dated, T.keyOf({ url: GH }), day(6));
+eq("Undo with what it was: the exact status and date", [T.undoSubmitted(dated, T.keyOf({ url: GH }), before).changed, dated[0].status, dated[0].submittedAt], [true, "filled", before.submittedAt]);
+eq("Undo with an unusable status: filled, no date", T.undoSubmitted([{ ...list[0], status: "submitted", submittedAt: before.submittedAt }], T.keyOf({ url: GH }), { status: "nonsense" }).entry.submittedAt, "");
 T.markSubmitted(list, T.keyOf({ url: GH }), day(6));
 list[0] = T.setStatus(list[0], "interviewing", day(7));
 eq("Undo never takes a later status back", [T.undoSubmitted(list, T.keyOf({ url: GH })).changed, list[0].status], [false, "interviewing"]);

@@ -57,8 +57,9 @@
   // a personal / close relationship only with someone at the company (employees, officials, people hiring).
   // Being a referral or relative of an official / employee / client's officer ("To the best of your knowledge, are you a
   // referral or relative of a current Senior Government Official?", "... a referral of a current Senior Commercial
-  // Official of a client?"; a bank's Workday form): a relationship, never "recruiting status" (they were never learned).
-  const RELATIONSHIP_Q = /\b(relatives\b(?! to)|(a|any) (referral|relative)s?( or (a |an )?(referral|relative)s?)? (of|to|from) (a |an |any )?(current |former |current or former |former or current )?(\w+ ){0,6}(employees?|officials?|directors?|officers?|executives?|clients?|customers?|partners?|staff|members?|sgos?|scos?)|(a|any|your|no|other) relatives?\b(?! to)|relatives? (of|who|that|employed|working|currently)\b|(family|household) members?\b(?!.{0,40}\b(inspired|taught|influenced|motivated|shaped)\b)|immediate family|(are you|is anyone|anyone you know|you are) related to|related to (any|an?|someone|anyone)( current| former)? (\w+ ){0,3}(employees?|staff|officials?|directors?|officers?|members?|individuals?|people|persons?)|(familial|romantic) relationships?|(close|personal)( personal| family)?( or (familial|family|romantic))? relationships? with (any |an? |the )?(current |former )?(\w+ ){0,4}(employees?|staff|officials?|directors?|officers?|partners?|individuals?|people|persons?|anyone|someone|members?)|relationships? with (any |an? )?(current )?(\w+ ){0,3}(employees?|partners?)|conflicts? of interest|\b(know|knows|acquainted with) (anyone|someone|any(one)? (person|people|employees?|individuals?))\b.{0,40}\b(works?|working|employed|currently)\b)\b/;
+  // Official of a client?"; a bank's Workday form): a relationship, never "recruiting status" (they were never learned). Also a "Senior Commercial Person (SCP)", another bank's
+  // word for the same.
+  const RELATIONSHIP_Q = /\b(relatives\b(?! to)|(a|any) (referral|relative)s?( or (a |an )?(referral|relative)s?)? (of|to|from) (a |an |any )?(current |former |current or former |former or current )?(\w+ ){0,6}(employees?|officials?|directors?|officers?|executives?|clients?|customers?|partners?|staff|members?|commercial persons?|sgos?|scos?|scps?)|(a|any|your|no|other) relatives?\b(?! to)|relatives? (of|who|that|employed|working|currently)\b|(family|household) members?\b(?!.{0,40}\b(inspired|taught|influenced|motivated|shaped)\b)|immediate family|(are you|is anyone|anyone you know|you are) related to|related to (any|an?|someone|anyone)( current| former)? (\w+ ){0,3}(employees?|staff|officials?|directors?|officers?|members?|individuals?|people|persons?)|(familial|romantic) relationships?|(close|personal)( personal| family)?( or (familial|family|romantic))? relationships? with (any |an? |the )?(current |former )?(\w+ ){0,4}(employees?|staff|officials?|directors?|officers?|partners?|individuals?|people|persons?|anyone|someone|members?)|relationships? with (any |an? )?(current )?(\w+ ){0,3}(employees?|partners?)|conflicts? of interest|\b(know|knows|acquainted with) (anyone|someone|any(one)? (person|people|employees?|individuals?))\b.{0,40}\b(works?|working|employed|currently)\b)\b/;
   // EEO / demographic questions (gender, race, ethnicity, veteran / military status, disability, sexual
   // orientation, LGBTQ+, transgender, pronouns, age range): Options settings only. Never learned, never Claude.
   const EEO_Q = /\b(gender|sex|sexual orientation|lgbt\w*|queer|transgender|hispanic|latin[oaxe]|race(?! conditions?)|racial|ethnicity|ethnic|veterans?|military status|service status|disability|disabilities|disabled|pronouns?|age range|age group|current age|your age|how old|^age$|communit(y|ies)\b.{0,30}\b(belong|identify|part of|member))\b/;
@@ -268,7 +269,7 @@
   const GENERIC_NOUN = /^(officials?|officers?|employees?|employers?|staff|partners?|principals?|contractors?|subcontractors?|vendors?|suppliers?|consultants?|interns?|clients?|customers?|members?|agency|agencies|company|companies|organi[sz]ations?|entity|entities|firms?|business(es)?|subsidiar(y|ies)|affiliates?|group|board|directors?|executives?|managers?|recruiters?|candidates?|applicants?|persons?|people|individuals?|family|relatives?|spouses?|household|team|office|role|position|job|public|private|foreign|official|non u ?s|international)$/;
   // A role title, never a company (Fernmoor Bank: "a referral of a current Senior Commercial Official of a client" was
   // stored "only for senior commercial official"): a name whose last word is a role.
-  const ROLE_LAST = /^(officials?|officers?|employees?|directors?|executives?|managers?|recruiters?|members?|staff|representatives?|president|chair(man|woman|person)?|sgos?|scos?)$/;
+  const ROLE_LAST = /^(officials?|officers?|employees?|directors?|executives?|managers?|recruiters?|members?|staff|representatives?|president|chair(man|woman|person)?|persons?|sgos?|scos?|scps?)$/;
   const roleTitle = (n) => ROLE_LAST.test(String(n || "").split(" ").pop());
   const NAME_BEFORE = /(?:\b(?:by|at|for|with|to|of|from|join|joining|than|previous|former|current|past|ex|a|an|any|if hired by|employed by|contracted with|works for|work for|working for|worked for|works at|work at)\s+(?:the\s+)?)$/i;
   const NAME_NOT_BEFORE = /\b(experience|experienced|familiar|familiarity|knowledge|proficien\w*|skilled|expertise|exposure|using|use|used|built|developed|certified|certification|trained|training)\s+(?:(?:with|in|of|on|at|for)\s+)?(?:\w+\s+){0,2}$/i;
@@ -351,9 +352,23 @@
     return EDU_FIXED.test(n);
   }
   const PROFILE_FIELD = /^((legal|preferred) )?(first|last|middle|full|given|family|legal|preferred)? ?name$|^e ?mail( address)?$|^((mobile|cell|home|primary|personal) )?(phone|telephone|cell|mobile)( number| no)?$|^contact (number|no|phone|e ?mail)$|^((street|mailing|home|current) )?address( line [12]| 2)?$|^(city|state|state province|province|zip|zip code|postal code|zip postal code|country)$/;
+  // Categories a rule owns: your profile, work history or a setting normally answers them, so your answer isn't learned
+  // while the rule gives one. When it gave none (left for you, or its answer matched no option), your answer is saved,
+  // marked `ruleGaveUp`, and reused for exactly the same question, only when the rule gives up again. Not here (never
+  // learned): EEO, pay, start dates / notice, legal (agreements, non-competes, attestations, consents, signatures), AI
+  // usage, profile fields; nor what depends on the posting (location / attendance, job-specific requirements: learning
+  // has no per-job scope) or on this application (recruiting status).
+  const RULE_OWNED = new Set(["previous employment (work history rule)", "employer count (computed from your work history)", "source", "role interests (Options)", "fixed answer: travel", "years of experience", "education status"]);
+  // "Do you hold the certification and/or U.S. government clearance requirement listed in the job description?": a
+  // certification / license the posting asks for. The answer is in the posting: shared/profile.js (postingNeeds).
+  const REQ_REF = /\b(job|position|role) (description|posting|listing|advertisement|requirements?)\b|\b(in|by|for) (this|the) (posting|requisition|req)\b|\brequired (for|by|in|to perform) (this|the) (\w+ )?(job|position|role)\b/;
+  const postingRequirement = (q) => {
+    const n = norm(q);
+    return n.length <= 500 && REQ_REF.test(n) && /\b(certifications?|certified|licen[cs]es?|licensures?|licen[cs]ed)\b/.test(n) && /\b(hold|have|possess|obtain\w*|maintain|meet|are you)\b/.test(n) && !ESSAY_PROMPT.test(n) && !/\b(resume|cv|attach|upload)\b/.test(n);
+  };
   // `company`: the entry's company scope. Free text is learned only for one company (your rewritten draft for that
   // company's application, reused only on its applications), never as a general answer.
-  function blockedCategory(q, type = "", a = "", company = "") {
+  function blockedCategory(q, type = "", a = "", company = "", ruleGaveUp = false) {
     const n = norm(q);
     if (SENSITIVE.test(n)) return "sensitive";
     // Profile fields (name, email, phone, address: the profile answers them on every form; Steadfast learned "Email (Please
@@ -374,19 +389,19 @@
     // certification ...", "I certify / acknowledge / agree ...").
     if (String(a || "").trim().length > 20 && ATTEST_Q.test(norm(a))) return "attestation";
     if (EEO_Q.test(n)) return "EEO / self-identification";
-    if (SOURCE_Q.test(n) && !REFERRER_Q.test(n)) return "source";
+    if (!ruleGaveUp && SOURCE_Q.test(n) && !REFERRER_Q.test(n)) return "source";
     // Link fields ("Link to something you built", "Project URL"): your profile links answer them, per job; a URL answer
     // is never learned.
     if (/^\s*https?:\/\/\S+\s*$/.test(String(a || "")) || (n.length <= 120 && (/\b(link|url|repo|repository|demo)\b/.test(n) || PORTFOLIO_LINK.test(n)) && !/^(please )?(tell|describe|explain|why|how)\b/.test(n))) return "link field";
     // Role / team interests: Options "Role interests" answers them (shared/prefmap.js), never a learned answer.
-    if (ROLE_INTEREST_Q.test(n) && !/\b(office|location|city|shift|schedule)\b/.test(n)) return "role interests (Options)";
+    if (!ruleGaveUp && ROLE_INTEREST_Q.test(n) && !/\b(office|location|city|shift|schedule)\b/.test(n)) return "role interests (Options)";
     if (type === "date") return "date";
     if (ackQuestion(q) || (ACK_ANSWER.test(norm(a)) && !MARKETING_Q.test(n))) return "acknowledgment / consent";
     // Relationships are never previous employment or recruiting status (both checks below skip RELATIONSHIP_Q; Fernmoor
     // Bank, Workday: a client official's referral was refused as previous employment, see background.js classifierMayVeto).
     // An attestation stays one ("... I agree to disclose it.").
-    if (COUNT_EMPLOYERS.test(n) && !countQualifier(n)) return "employer count (computed from your work history)";
-    if (FORMER_EMPLOYER_Q.test(n) && !COUNT_EMPLOYERS.test(n) && !RELATIONSHIP_Q.test(n) && !GOV_SERVICE.test(n) && !/\b(government|federal|military|armed forces|dod|department of defense)\b/.test(n)) return "previous employment (work history rule)";
+    if (!ruleGaveUp && COUNT_EMPLOYERS.test(n) && !countQualifier(n)) return "employer count (computed from your work history)";
+    if (!ruleGaveUp && FORMER_EMPLOYER_Q.test(n) && !COUNT_EMPLOYERS.test(n) && !RELATIONSHIP_Q.test(n) && !GOV_SERVICE.test(n) && !/\b(government|federal|military|armed forces|dod|department of defense)\b/.test(n)) return "previous employment (work history rule)";
     if (ATTEST_Q.test(n)) return "attestation";
     if (CONSENT_Q.test(n)) return "consent";
     if (type === "file" || FILE_Q.test(n) || FILE_PATH.test(String(a || "").trim())) return "file upload";
@@ -394,14 +409,14 @@
     if (RESTRICTION_Q.test(n)) return "fixed answer: non-compete";
     if (NOTICE_Q.test(n)) return "notice period";
     if (AVAILABILITY_Q.test(n)) return "availability";
-    if (TRAVEL_Q.test(n) && !/relocat|commut/.test(n)) return "fixed answer: travel";
+    if (!ruleGaveUp && TRAVEL_Q.test(n) && !/relocat|commut/.test(n)) return "fixed answer: travel";
     if (RESTRICTION_Q.test(n)) return "fixed answer: non-compete";
     if (LOCATION_Q.test(n)) return "location / attendance";
     if (RECRUITING_Q.test(n) && !RELATIONSHIP_Q.test(n)) return "recruiting status";
     // A self-assessment ("Which best describes your experience ... relevant to the role?") describes you, not the job.
-    if (JOBSPEC_Q.test(n) && !selfAssess(q, type)) return "job-specific requirement";
-    if (YEARS_Q.test(n)) return "years of experience";
-    if (EDUSTATUS_Q.test(n)) return "education status";
+    if ((JOBSPEC_Q.test(n) || postingRequirement(q)) && !selfAssess(q, type)) return "job-specific requirement";
+    if (!ruleGaveUp && YEARS_Q.test(n)) return "years of experience";
+    if (!ruleGaveUp && EDUSTATUS_Q.test(n)) return "education status";
     if (headingOnly(q)) return "heading, not a question";
     return null;
   }
@@ -430,15 +445,15 @@
   // Categories offered in Options' picker: the kinds above, "other", and the blocking ones (picking one stops reuse).
   const BLOCK_NAMES = ["sensitive", "e-signature", "legal agreement", "AI / tool usage disclosure", "profile field (your profile answers it)", "EEO / self-identification", "acknowledgment / consent", "previous employment (work history rule)", "employer count (computed from your work history)", "compensation", "notice period", "availability", "location / attendance", "recruiting status", "job-specific requirement", "years of experience", "education status", "attestation", "consent", "file upload"];
   const CATEGORY_NAMES = [...CATEGORY_KINDS.map(([k]) => k), "other", ...BLOCK_NAMES];
-  function categoryOf(q, type = "", a = "", override = "", company = "") {
-    const b = blockedCategory(q, type, a, company);
+  function categoryOf(q, type = "", a = "", override = "", company = "", ruleGaveUp = false) {
+    const b = blockedCategory(q, type, a, company, ruleGaveUp);
     if (b) return { category: b, blocked: true };
     if (override) return { category: override, blocked: BLOCK_NAMES.includes(override), chosen: true };
     const n = norm(q);
     const hit = CATEGORY_KINDS.find(([, rx]) => rx.test(n));
     return { category: hit ? hit[0] : "other", blocked: false };
   }
-  const entryCategory = (x) => categoryOf(x?.q, x?.type, x?.a, x?.category || "", x?.company || "");
+  const entryCategory = (x) => categoryOf(x?.q, x?.type, x?.a, x?.category || "", x?.company || "", !!x?.ruleGaveUp);
   // An older entry that names a company but isn't scoped to it (learned-answers review): scope it to the company it
   // names; a general relationships entry gets its original text back and that company. Returns the changed entry, or
   // null when nothing changes.
@@ -487,5 +502,5 @@
   // "how much / how familiar": those stay EXPERIENCE_Q (yours).
   const EXPERIENCE_YN = /^(do|does|have) you (have |had )?(any |prior |previous |professional |hands on |practical |direct |significant |production |real world |commercial |some )*(experience|exposure|familiarity) (with|in|using|working with|building|developing|deploying)\b/;
   const experienceYesNo = (n) => EXPERIENCE_YN.test(n) && !YEARS_Q.test(n) && !/\b(level|rate|rating|how much|how many|years?|proficien\w*|scale|expert)\b/.test(n);
-  globalThis.AAF_LEARN_RULES = { norm, singleName, CHOICE_TYPES, OUR_EMPLOYER, employerSelfRef, ACK_Q, ackQuestion, ACK_ANSWER, MARKETING_Q, headingOnly, FORMER_EMPLOYER_Q, companiesIn, CATEGORY_NAMES, BLOCK_NAMES, entryCategory, backfillScope, scopeFix, fixScope, GOV_SERVICE, SENSITIVE, EXPERIENCE_YN, experienceYesNo, AVAILABILITY_Q, NOTICE_Q, COMPENSATION_Q, FILE_Q, LOCATION_Q, ATTEST_Q, RELATIONSHIP_Q, EDU_FIXED, eduFixedLabel, APPLIED_BEFORE, COUNT_EMPLOYERS, countQualifier, staleLearned, EEO_Q, ESSAY_PROMPT, essayPrompt, eeoAsks, ASKS_SECRET, PRODUCT_Q, SOURCE_Q, GENERIC_LABEL, GENERIC_PROMPT, AI_POLICY, AI_USAGE_Q, aiUsageQuestion, TRAP_Q, HIDDEN_ORDER, CLASSIFY_CATEGORIES, companyOut, garbledCompany, CONSENT_Q, RECRUITING_Q, JOBSPEC_Q, JOB_COND, SELF_ASSESS, selfAssess, ROLE_INTEREST_Q, YEARS_Q, EXPERIENCE_Q, EDUSTATUS_Q, TRAVEL_Q, RESTRICTION_Q, FILE_PATH, blockedCategory, roleTitle, categoryOf, DELETED_DAYS, pruneDeleted };
+  globalThis.AAF_LEARN_RULES = { norm, RULE_OWNED, postingRequirement, singleName, CHOICE_TYPES, OUR_EMPLOYER, employerSelfRef, ACK_Q, ackQuestion, ACK_ANSWER, MARKETING_Q, headingOnly, FORMER_EMPLOYER_Q, companiesIn, CATEGORY_NAMES, BLOCK_NAMES, entryCategory, backfillScope, scopeFix, fixScope, GOV_SERVICE, SENSITIVE, EXPERIENCE_YN, experienceYesNo, AVAILABILITY_Q, NOTICE_Q, COMPENSATION_Q, FILE_Q, LOCATION_Q, ATTEST_Q, RELATIONSHIP_Q, EDU_FIXED, eduFixedLabel, APPLIED_BEFORE, COUNT_EMPLOYERS, countQualifier, staleLearned, EEO_Q, ESSAY_PROMPT, essayPrompt, eeoAsks, ASKS_SECRET, PRODUCT_Q, SOURCE_Q, GENERIC_LABEL, GENERIC_PROMPT, AI_POLICY, AI_USAGE_Q, aiUsageQuestion, TRAP_Q, HIDDEN_ORDER, CLASSIFY_CATEGORIES, companyOut, garbledCompany, CONSENT_Q, RECRUITING_Q, JOBSPEC_Q, JOB_COND, SELF_ASSESS, selfAssess, ROLE_INTEREST_Q, YEARS_Q, EXPERIENCE_Q, EDUSTATUS_Q, TRAVEL_Q, RESTRICTION_Q, FILE_PATH, blockedCategory, roleTitle, categoryOf, DELETED_DAYS, pruneDeleted };
 })();

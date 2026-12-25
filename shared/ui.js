@@ -16,6 +16,7 @@
     if (ui) return ui;
     const host = document.createElement("div");
     host.style.cssText = "position:fixed;right:16px;bottom:16px;z-index:2147483647;";
+    host.dataset.aafUi = "button"; // the submitted toast (donetoast.js) keeps clear of it
     if (inFrame) host.style.display = "none";
     const root = host.attachShadow({ mode: "open" });
     root.innerHTML = `

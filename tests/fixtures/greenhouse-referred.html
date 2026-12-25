@@ -1,0 +1,146 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Job Application for Analyst at Wrenford Capital</title>
+<style>
+  body { font: 14px sans-serif; }
+  .field-wrapper { margin: 10px 0; }
+</style>
+<script>
+// Options "Referred by an employee" on a fictional Wrenford Capital form (fake data): fill 1 with a profile saved before
+// the setting existed (= No, the default), then the same empty form with Leave for me, Yes, and No again after you
+// answered the referral question Yes yourself.
+window.__logs = [];
+window.__errors = [];
+const origLog = console.log;
+console.log = (...a) => {
+  if (a[0] === "[autofill]") window.__logs.push(a.slice(1).map((x) => (typeof x === "string" ? x : x && x.nodeType ? "<" + x.tagName + ">" : JSON.stringify(x))).join(" "));
+  origLog(...a);
+};
+window.addEventListener("error", (e) => window.__errors.push("error: " + e.message + " @ " + (e.filename || "").split("/").pop() + ":" + e.lineno));
+window.addEventListener("unhandledrejection", (e) => window.__errors.push("rejection: " + (e.reason && e.reason.stack || e.reason)));
+window.AAF_TEST_URL = "https://boards.greenhouse.io/embed/job_app?for=wrenfordcapital&token=4100100";
+const STORE = {
+  profile: {
+    firstName: "Test", lastName: "Applicant", email: "test@example.com", phone: "6465550100",
+    // Line 2 holding only the zip: the live Home Address came out "<street>, <zip>, <city>, NY <zip>".
+    address1: "1 Test Street", address2: "10001", city: "Springfield", state: "New York", zip: "10001", country: "United States of America",
+    expectedGraduation: "05/2027", education: [],
+    experiences: [{ company: "Northwind", title: "Analyst Intern", current: false, startMonth: "6", startYear: "2025", endMonth: "8", endYear: "2025" }],
+    answers: { workAuth: "Yes", sponsorship: "No", restrictions: "None" },
+    eeo: {}, api: { key: "test-key", model: "stub" },
+  },
+  _resumeFile: { name: "TestApplicantResume.pdf", type: "application/pdf", dataUrl: "data:application/pdf;base64,JVBERi0xLjQKJSBmYWtlIHJlc3VtZQo=" },
+  settings: { useAI: true, learn: true, threshold: 0.75 },
+  learned: [],
+};
+let onMsg = null;
+window.__bgFetch = async (url, opts) => {
+  const body = JSON.parse(opts.body);
+  const m = String(body.messages[0].content).match(/<page_data name="questions">\n([\s\S]*?)\n<\/page_data>/);
+  const qs = m ? JSON.parse(m[1]) : [];
+  const text = JSON.stringify(qs.map((q) => ({ id: q.id, category: "general" })));
+  return { ok: true, status: 200, json: async () => ({ model: "stub-haiku", stop_reason: "end_turn", content: [{ type: "text", text }] }) };
+};
+window.chrome = {
+  storage: {
+    local: {
+      get: async (keys) => {
+        const ks = typeof keys === "string" ? [keys] : Array.isArray(keys) ? keys : Object.keys(keys || {});
+        const out = {};
+        for (const k of ks) if (STORE[k] !== undefined) out[k] = JSON.parse(JSON.stringify(STORE[k]));
+        return out;
+      },
+      set: async (o) => Object.assign(STORE, JSON.parse(JSON.stringify(o))),
+    },
+    onChanged: { addListener: () => {} },
+  },
+  runtime: { id: "test-extension",
+    onMessage: { addListener: (fn) => (onMsg = fn) },
+    sendMessage: async (msg) => {
+      if (msg.type === "ASK_AI") {
+        window.__ai = (window.__ai || []).concat(msg.questions.map((q) => q.question.slice(0, 60)));
+        return { model: "stub-model", answers: msg.questions.map((q) => ({ id: q.id, answer: null, confidence: 0 })) };
+      }
+      if (msg.type === "LEARN_SAVE" || msg.type === "CLASSIFY_LEARN") return window.__bgSend(msg);
+      return {};
+    },
+  },
+};
+window.__runFill = () => new Promise((res) => onMsg({ type: "FILL" }, {}, res));
+</script>
+</head>
+<body>
+<form id="application-form" class="application--form">
+</form>
+<pre id="out"></pre>
+<script>
+// [id, label, kind, options, required]
+const Q = [
+  ["r1", "Were you referred to this role by a current Wrenford Capital employee?", "radio", ["Yes", "No"], true],
+  ["r1n", "If so, please provide their name", "text", null, false],
+  ["r2", "Were you referred by an employee?", "select", ["Select...", "Yes, I was referred", "I was not referred"], true],
+  ["aware", "Is the referrer aware they are being cited as a referral source?", "select", ["Select...", "Yes", "No", "N/A"], true],
+  ["awareo", "Does the referrer know you are applying?", "select", ["Select...", "Yes", "No"], false],
+  ["rname", "Referrer's name", "text", null, true],
+  ["rrel", "Relationship to referrer", "text", null, true],
+  ["both", "Were you referred by a current employee? If so, please provide their name.", "text", null, true],
+  ["by", "Referred by", "text", null, false],
+  ["er", "Employee Referral", "select", ["Select...", "Yes", "No"], false],
+  ["who", "If you were referred to this role by a Wrenford employee, please write their full name", "text", null, false],
+  // Not this rule:
+  ["src", "Referral source", "select", ["Select...", "LinkedIn", "Employee referral", "Other"], true],
+  ["rel", "Are you a referral or relative of a current Wrenford Capital employee?", "radio", ["Yes", "No"], true],
+  ["off", "Were you referred by a client or a government official?", "radio", ["Yes", "No"], true],
+];
+const form = document.getElementById("application-form");
+for (const [id, label, kind, opts, req] of Q) {
+  const w = document.createElement(kind === "radio" ? "fieldset" : "div");
+  w.className = "field-wrapper"; w.dataset.q = id;
+  const star = req ? '<span class="required">*</span>' : "";
+  if (kind === "radio") w.innerHTML = `<legend>${label}${star}</legend>` + opts.map((o) => `<label><input type="radio" name="${id}" value="${o}"${req ? " required" : ""}> ${o}</label>`).join(" ");
+  else if (kind === "select") w.innerHTML = `<label for="${id}">${label}${star}</label><select id="${id}"${req ? " required" : ""}>${opts.map((o) => `<option value="${o === "Select..." ? "" : o}">${o}</option>`).join("")}</select>`;
+  else w.innerHTML = `<label for="${id}">${label}${star}</label>` + (kind === "textarea" ? `<textarea id="${id}"${req ? " required" : ""}></textarea>` : `<input type="text" id="${id}"${req ? " required" : ""}>`);
+  form.appendChild(w);
+}
+</script>
+<!--SCRIPTS-->
+<!--BACKGROUND-->
+<script>
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const val = (w) => {
+  const r = w.querySelector("input[type=radio]"); if (r) return w.querySelector("input:checked")?.value || "";
+  const s = w.querySelector("select"); if (s) return s.value;
+  return (w.querySelector("input, textarea") || {}).value || "";
+};
+const mark = (w) => { const m = w.closest("[data-wdaf]") || w.querySelector("[data-wdaf]"); return (m && m.dataset.wdaf) || "-"; };
+const fields = (tag) => [...document.querySelectorAll("[data-q]")].map((w) => tag + (w.querySelector("legend, label").textContent.replace(/\*$/, "").trim().slice(0, 60)) + " = " + JSON.stringify(val(w)) + " mark=" + mark(w));
+const clearForm = () => {
+  document.querySelectorAll("[data-q] input[type=radio]").forEach((r) => (r.checked = false));
+  document.querySelectorAll("[data-q] select, [data-q] input[type=text]").forEach((x) => (x.value = ""));
+  document.querySelectorAll("[data-wdaf]").forEach((c) => delete c.dataset.wdaf);
+  sessionStorage.clear();
+};
+setTimeout(async () => {
+  const out = [];
+  const run = async (tag, set, before) => {
+    clearForm();
+    if (set === undefined) delete STORE.profile.answers.referredByEmployee; else STORE.profile.answers.referredByEmployee = set;
+    before?.();
+    try { await window.__runFill(); } catch (e) { window.__errors.push(tag + ": " + e.stack); }
+    out.push(...fields("FIELD " + tag + ": "), ...window.__logs.splice(0).map((l) => "LOG " + tag + ": " + l));
+  };
+  await run("not saved yet", undefined);
+  await run("Leave for me", "Leave for me");
+  await run("Yes", "Yes");
+  await run("No, but you said Yes", "No", () => { document.querySelector("input[name=r1][value=Yes]").checked = true; AAF.markUserEdited?.(document.querySelector("[data-q=r1]")); });
+  document.getElementById("out").textContent = "@@BEGIN\n" + [
+    "AI " + JSON.stringify(window.__ai || []),
+    ...window.__errors.map((e) => "ERR " + e),
+    ...out,
+  ].join("\n") + "\n@@END";
+}, 500);
+</script>
+</body>
+</html>

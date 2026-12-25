@@ -786,6 +786,55 @@
       await settle();
       check("still blank after the page loads it again (no default pushed back)", $('[data-k="answers.travel"]').value === "" && store().profile.answers.travel === "", $('[data-k="answers.travel"]').value);
     },
+    // Referred by an employee (Fixed answers): No (the default, also for a profile saved before it existed) / Yes / Leave
+    // for me; saved, exported, imported like the others. A backup's Yes fills the untouched No; "Leave for me" is a value
+    // of its own, never turned into No by an import that only fills empty fields.
+    async referred() {
+      const K = "answers.referredByEmployee";
+      const el = $(`[data-k="${K}"]`);
+      const label = el?.closest("label");
+      const stored = () => store().profile?.answers?.referredByEmployee;
+      const set = async (v) => {
+        const e = $(`[data-k="${K}"]`);
+        e.value = v;
+        e.dispatchEvent(new Event("change", { bubbles: true }));
+        click("#save");
+        await until(() => stored() === v);
+      };
+      const imp = async (v, replace) => {
+        await chooseBackup({ profile: { firstName: "Test", answers: { referredByEmployee: v } }, settings: {}, learned: [] });
+        if (replace) $('input[name="impMode"][value="replace"]').click();
+        click("#impGo");
+        await until(() => !$("#importDlg").open);
+        await settle();
+      };
+      check("Referred by an employee is a select in Fixed answers", !!el && el.tagName === "SELECT" && !!el.closest("#secFixed") && label.firstChild.textContent.trim() === "Referred by an employee");
+      check("its choices: No, Yes, Leave for me", JSON.stringify([...el.options].map((o) => o.text)) === JSON.stringify(["No", "Yes", "Leave for me"]));
+      check("a profile saved before it existed shows No", stored() === undefined && el.value === "No", `${stored()} / ${el.value}`);
+      el.value = "Leave for me";
+      el.dispatchEvent(new Event("change", { bubbles: true }));
+      check("an edit counts as unsaved", unsavedShown());
+      await set("Leave for me");
+      check("Save stores it", stored() === "Leave for me", stored());
+      await load();
+      await settle();
+      check("still Leave for me after the page loads it again", $(`[data-k="${K}"]`).value === "Leave for me");
+      let exported = null;
+      const orig = URL.createObjectURL;
+      URL.createObjectURL = (b) => { b.text().then((t) => (exported = t)); return orig.call(URL, b); };
+      click("#export");
+      await until(() => exported);
+      URL.createObjectURL = orig;
+      check("the backup export holds it", JSON.parse(exported || "{}").profile?.answers?.referredByEmployee === "Leave for me");
+      await imp("No");
+      check("import, only empty fields: Leave for me is kept", stored() === "Leave for me", stored());
+      await imp("No", true);
+      check("import, Replace: the backup's No is stored and shown", stored() === "No" && $(`[data-k="${K}"]`).value === "No", stored());
+      await imp("Yes");
+      check("import, only empty fields: a backup's Yes fills the default No", stored() === "Yes" && $(`[data-k="${K}"]`).value === "Yes", stored());
+      await imp("Leave for me");
+      check("import, only empty fields: your Yes is kept", stored() === "Yes", stored());
+    },
     // Professional summary (My Information): a textarea, empty by default; saved, exported, imported (only empty fills an
     // empty one and keeps yours; Replace takes the backup's) like the other profile fields; filled into Summary / About
     // you boxes on forms (blank = drafted there).
@@ -1174,6 +1223,33 @@
       scrollTo(0, scrollY + topOf($("#secApi")) - 40);
       await until(() => current() === "#secApi", 3000);
       check("scrolling by hand moves the highlight to the section on screen (IntersectionObserver)", current() === "#secApi", current());
+      // Scrolling by hand in small steps (3 px near the line 20% down, as a trackpad does) until a heading is at the top: it is the highlighted one (live: Fixed answers at
+      // the top, Skills highlighted), and the next heading further down the window never wins over it.
+      const stepTo = async (id, at) => {
+        for (let i = 0; i < 400; i++) {
+          const d = topOf(document.getElementById(id)) - at;
+          if (Math.abs(d) < 1) break;
+          scrollBy({ top: Math.sign(d) * Math.min(Math.abs(d) < innerHeight * 0.25 ? 3 : 60, Math.abs(d)), behavior: "instant" });
+          await new Promise((r) => requestAnimationFrame(r));
+        }
+        await wait(250);
+      };
+      const at = async (id, top) => { await stepTo(id, top); await until(() => current() === "#" + id, 2000); return `${current()} (${id} at ${Math.round(topOf(document.getElementById(id)))})`; };
+      let seen = await at("secFixed", 16);
+      check("scrolled down by hand to the Fixed answers heading at the top: it is highlighted, not Skills", current() === "#secFixed", seen);
+      seen = await at("secFixed", 0);
+      check("the same with the heading exactly at the window's top edge", current() === "#secFixed", seen);
+      await at("secApi", 16);
+      seen = await at("secFixed", 16);
+      check("the same when scrolling there from the other side", current() === "#secFixed", seen);
+      const wrong = [];
+      for (const a of [...nav.querySelectorAll("a")]) {
+        const id = a.getAttribute("href").slice(1);
+        scrollTo({ top: scrollY + topOf(document.getElementById(id)) - 16, behavior: "instant" });
+        await until(() => current() === "#" + id, 2000); // a headless frame can come late
+        if (Math.abs(topOf(document.getElementById(id)) - 16) < 2 && scrollY + innerHeight < document.documentElement.scrollHeight - 2 && current() !== "#" + id) wrong.push(`${id} -> ${current()}`);
+      }
+      check("every section whose heading is at the top is the highlighted one", !wrong.length, wrong.join(", "));
       scrollTo(0, document.documentElement.scrollHeight);
       await until(() => current() === "#backup", 3000);
       const last = nav.querySelector("li:last-child a").getAttribute("href");

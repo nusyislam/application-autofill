@@ -8,7 +8,9 @@
 //   scroll-margin-top keeps it clear of the sticky select, sets the URL hash (history.pushState: a refresh or a shared
 //   link lands there; Back goes to the previous section) and moves focus to the heading.
 // - The entry on screen is aria-current="location" and highlighted: an IntersectionObserver on the sections and
-//   headings (a line 20% down the window) and on an end-of-page sentinel; never a scroll-event loop.
+//   headings, plus once per frame while scrolling (the observer alone fires when a section
+//   enters the line, a moment before its heading reaches it, and could stay one section behind). The section whose
+//   heading is nearest the top of the window (where a click puts it), a heading below it counting only in the top 20%.
 // - Pending review mirrors the count shown in its heading (#pendingCount, set by options.js renderPending).
 // - Hidden during the setup guide (body.onboarding), which shows one section at a time.
 (() => {
@@ -98,7 +100,6 @@
     const r = e.link.getBoundingClientRect(), nr = list.getBoundingClientRect();
     if (r.top < nr.top || r.bottom > nr.bottom) e.link.scrollIntoView({ block: "nearest" });
   }
-  let atEnd = false;
   function recompute() {
     if (pinned) {
       if (moving) return setActive(pinned);
@@ -108,20 +109,23 @@
     }
     const line = innerHeight * 0.2;
     const shown = entries.filter((e) => e.target.getClientRects().length);
-    let pick = null;
-    // The last entry whose top has reached the line (headings inside a section win over the section once reached).
-    for (const e of shown) if (e.target.getBoundingClientRect().top <= line + 1) pick = e;
+    let pick = null, best = Infinity;
+    for (const e of shown) {
+      const top = e.target.getBoundingClientRect().top;
+      if (top > line + 1) continue;
+      const d = Math.abs(top - (parseFloat(getComputedStyle(e.target).scrollMarginTop) || 0));
+      if (d <= best) { best = d; pick = e; }
+    }
+    const atEnd = scrollY > 0 && scrollY + innerHeight >= document.documentElement.scrollHeight - 2;
     // At the very bottom a short last section never reaches the line: the last one whose top is on screen.
     if (atEnd) for (const e of shown) if (e.target.getBoundingClientRect().top < innerHeight) pick = e;
     setActive(pick || shown[0]);
   }
+  // The browser sends these at most once per frame.
+  addEventListener("scroll", recompute, { passive: true });
+  addEventListener("resize", recompute);
   const io = new IntersectionObserver(recompute, { rootMargin: "-20% 0px -79% 0px", threshold: [0, 1] });
   for (const e of entries) io.observe(e.target);
-  const end = document.createElement("div");
-  end.id = "navEnd";
-  end.setAttribute("aria-hidden", "true");
-  document.querySelector("main").appendChild(end);
-  new IntersectionObserver((xs) => { atEnd = xs.some((x) => x.isIntersecting); recompute(); }).observe(end);
 
   // ---- Pending review count: the number its heading shows.
   const count = document.getElementById("pendingCount");

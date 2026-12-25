@@ -55,7 +55,7 @@
   // "When are you available...", start dates. Not "Are you available to work on-site?".
   const AVAILABILITY_Q = RULES.AVAILABILITY_Q;
   // A learned entry that must never be used (or a question that must never be learned): its category.
-  const learnBlock = (q, type, a, company) => RULES.blockedCategory(q, type, a, company);
+  const learnBlock = (q, type, a, company, ruleGaveUp) => RULES.blockedCategory(q, type, a, company, ruleGaveUp);
   // Learning only happens inside the application flow, never on sign-in / create-account pages.
   // The adapter says what "inside the application flow" looks like on its portal.
   function onApplicationPage() {
@@ -67,12 +67,33 @@
   }
   // A job search / listing page (iCIMS /jobs/search, ?searchKeyword=, "Search Jobs" headings): its filters
   // ("Category", "Location") are never application answers.
-  function jobSearchPage() {
-    const path = location.pathname || "";
-    if (/\/(jobs\/)?search\b|\/jobs\/intro\b|\/jobs\/?$|\/job-search\b|\/careers\/?$/i.test(path)) return true;
-    if (/[?&](searchKeyword|searchCategory|searchLocation|searchRelation|keywords?|ss)=/i.test(location.search || "")) return true;
+  // An application step is never one, whatever its header says: an address with an /apply (/application) step, or a page
+  // whose form asks something a search form doesn't (Workday, two live tenants: answers on .../job/<location>/<title>/apply
+  // were refused as "job search page", because only the address / heading were read, and the site's own header can say
+  // "Open Positions" on every page). Returns why it is a search page, or "".
+  function jobSearchWhy() {
+    // Headless fixtures run from file://; AAF_TEST_URL (main world only) stands in for the page's URL.
+    let loc = location;
+    if (globalThis.AAF_TEST_URL) try { loc = new URL(globalThis.AAF_TEST_URL); } catch {}
+    const path = loc.pathname || "";
+    if (/\/(apply|application)(\/|$)/i.test(path)) return "";
+    // The address of a search page itself: only a resume upload or your own name / email / phone make it an application.
+    if (/\/(jobs\/)?search\b|\/jobs\/intro\b|\/jobs\/?$|\/job-search\b|\/careers\/?$/i.test(path)) return hasApplicationForm(true) ? "" : `its address: ${path.slice(0, 60)}`;
+    const q = (loc.search || "").match(/[?&](searchKeyword|searchCategory|searchLocation|searchRelation|keywords?|ss)=/i);
     const heads = [...document.querySelectorAll("h1, [role='heading'][aria-level='1']")].filter(visible).map((h) => norm(h.innerText)).join(" | ");
-    return /\b(search (jobs|openings|positions|results)|job search|find (a )?jobs?|job listings|current openings|open positions)\b/.test(heads);
+    const h = heads.match(/\b(search (for )?(jobs|openings|positions|results)|job search|find (a )?jobs?|job listings|current openings|open positions)\b/);
+    if (!q && !h) return "";
+    return hasApplicationForm(false) ? "" : q ? `"${q[1]}" in its address` : `its heading: "${h[0]}"`;
+  }
+  const jobSearchPage = () => !!jobSearchWhy();
+  // Does the adapter find an application form here: a field that isn't a search filter (`strict`: a resume upload, or two
+  // of your name / email / phone; a search page can have other filters and a job-alert email box).
+  function hasApplicationForm(strict) {
+    let fields = [];
+    try { fields = AAF.adapter?.discoverFields() || []; } catch {}
+    const real = fields.filter((f) => f.type === "file" || (f.nl && !RULES.GENERIC_LABEL.test(f.nl.trim()) && !/^(search|filter|keywords?)\b/.test(f.nl.trim())));
+    if (!strict) return real.length > 0;
+    return real.some((f) => f.type === "file") || [/\bname\b/, /\be ?mail\b/, /\bphone\b/].filter((rx) => real.some((f) => rx.test(f.nl))).length >= 2;
   }
 
   // The company this application is for, as normalized names: the title's "... at Acme", the host
@@ -182,7 +203,7 @@
   // May this learned entry be reused on this page? Not blocked (by a rule, or a blocking category you picked in Options),
   // approved (or review is off), not missing its company name, and general or for this company.
   function usable(x) {
-    if (learnBlock(x.q, x.type, x.a, scopeOf(x))) return false;
+    if (learnBlock(x.q, x.type, x.a, scopeOf(x), x.ruleGaveUp)) return false;
     if (RULES.entryCategory(x).blocked) return false;
     if (RULES.garbledCompany(x)) return false; // "garbled, re-check" in Options
     if (x.pending && !state.settings.learnNoReview) return false;
@@ -215,7 +236,8 @@
     // (exact, normalized): different wording is a different question, never a near match. main.js then needs an option
     // reading exactly your saved answer (exactLearnedOption).
     if (RULES.selfAssess(f.label, f.type)) return (list || []).find((x) => ok(x) && norm(x.q) === norm(f.label)) || null;
-    return findLearned(f.label, (list || []).filter((x) => ok(x) && sameQual(x)));
+    // An answer kept because a rule gave up: the same question only ("years ... with Python" is not "... with Java").
+    return findLearned(f.label, (list || []).filter((x) => ok(x) && sameQual(x) && (!x.ruleGaveUp || norm(x.q) === norm(f.label))));
   }
   // A learned self-assessment answer is used only when this field lists an option reading exactly the saved answer
   // (normalized: case, punctuation, curly quotes); never the closest different option. Returns that option's text, or
@@ -235,7 +257,8 @@
   function learnCheck(f, value, { sweep = false } = {}) {
     const lab = f.label.slice(0, 80);
     if (isSecretInput(f.ctrl) || isSensitive(f)) return { skip: true, why: "sensitive" };
-    if (!onApplicationPage()) return { skip: true, why: jobSearchPage() ? "job search page" : "not an application page (a sign-in / password page, or the adapter says it isn't the application)", page: true };
+    const search = jobSearchWhy();
+    if (!onApplicationPage()) return { skip: true, why: search ? `job search page: ${search}` : "not an application page (a sign-in / password page, or the adapter says it isn't the application)", page: true };
     // A bare filter label ("Category", "Location", "Department", "Keyword"): never an application answer.
     if (RULES.GENERIC_LABEL.test(f.nl.trim())) return { skip: true, why: "search filter" };
     // Open-ended free text (a textarea, or an answer over 150 characters): a draft for each job. Learned only from the
@@ -259,13 +282,19 @@
     }
     // How / where did you hear: only Options answers it (said even though a rule fills it). Not logged while a
     // fill runs: Chrome marks the change event from our own label click as trusted.
-    if (learnBlock(qText, f.type, value, freeCompany) === "source") return { skip: true, why: "source" };
+    // The rule's answer matched no option on this fill (main.js): it didn't answer.
+    const failed = !!AAF.run?.ruleFailed?.has(`${f.type}|${f.nl}`);
+    if (learnBlock(qText, f.type, value, freeCompany) === "source" && !failed) return { skip: true, why: "source" };
     const pv = profileValue(f, state.profile);
     // A rule answers it (profile, fixed answer, office rule, ...): nothing to learn. Attestations may only
     // ever be filled from an exact learned answer, so those are learned.
     if (AAF.adapter.isSectionField(f)) return { skip: true, why: "a section field (work / education / languages), filled from your profile" };
-    if (pv !== undefined && pv !== ATTEST && pv !== AAF.NEEDS) return { skip: true, why: "a rule answers it" };
-    const cat = learnBlock(qText, f.type, value, freeCompany);
+    // A category a rule owns (RULE_OWNED: previous employment, years of experience ...) blocks only while the rule
+    // answers; left for you, or its answer matched no option, your answer is saved. The other categories always block.
+    const first = learnBlock(qText, f.type, value, freeCompany);
+    const owned = RULES.RULE_OWNED.has(first) ? first : "";
+    if (pv !== undefined && pv !== ATTEST && pv !== AAF.NEEDS && !(owned && failed)) return { skip: true, why: "a rule answers it" };
+    const cat = owned ? learnBlock(qText, f.type, value, freeCompany, true) : first;
     if (cat) return { skip: true, why: cat, q: qText };
     // A rule that leaves the question for you (relationships, a referral of an official, ...) blocks Claude, not your
     // own answer: it's learned, and reused (blue) the next time that rule gives up. The ones that stay yours every time
@@ -275,6 +304,11 @@
     // and product-usage questions always (this application's company when none is named), Yes or No alike.
     let company = freeCompany || companyIn(qText) || pageCompanyNamed(qText) || RULES.companiesIn(qText)[0] || "";
     if ((isRelationship(qText) || isProductUsage(f) || isApplied(qText)) && !company) company = pageCompanies()[0] || "";
+    // Previous employment, and "relevant" experience, are about this employer / job: never a general answer.
+    if (!company && (/^previous employment/.test(owned) || (owned === "years of experience" && /\b(relevant|related|similar)\b/.test(norm(qText))))) {
+      company = pageCompanies()[0] || "";
+      if (!company) return { skip: true, why: `${owned}, no company on this page to keep it for`, q: qText };
+    }
     // A relationships question is kept for one company only, never as a general answer.
     if (isRelationship(qText) && !company) return { skip: true, why: "relationships question, no company on this page to keep it for", q: qText };
     // "our business groups", "our offices", "Which of our teams ...": the employer without its name. Kept for this page's
@@ -285,7 +319,7 @@
       if (!company) return { skip: true, why: 'the question says "our" / "we" (this employer) without naming it, and no company on this page to keep it for', q: qText };
       ours = true;
     }
-    return { q: qText, company, lab, ours };
+    return { q: qText, company, lab, ours, owned };
   }
 
   // Answers sent at answer time this page (label -> value): the submit sweep doesn't send them again.
@@ -348,7 +382,8 @@
     if (f.c.dataset.wdaf) unmark(f.c);
     learnedNow.set(f.label, value);
     if (chk.ours) AAF.dbg(`learn: the question says "our" / "we" without naming the employer: kept for ${chk.company} only (this page's company), reused only on its applications: ${lab}`);
-    await sendLearn([{ q: chk.q, a: value, type: f.type, ...(chk.company ? { company: chk.company } : {}) }], "answer time");
+    if (chk.owned) AAF.dbg(`learn: ${chk.owned}: the rule gave no answer here, so yours is kept: ${lab}`);
+    await sendLearn([{ q: chk.q, a: value, type: f.type, ...(chk.company ? { company: chk.company } : {}), ...(chk.owned ? { ruleGaveUp: true } : {}) }], "answer time");
   }
 
   // ------------------------------------------------------------- learning at submit (every portal but Workday / YC)
@@ -390,7 +425,7 @@
         AAF.dbg(`learn: skipped at ${via} (${chk.why || "nothing to learn"}): ${f.label.slice(0, 80)}`);
         continue;
       }
-      entries.push({ q: chk.q, a: value, type: f.type, ...(chk.company ? { company: chk.company } : {}) });
+      entries.push({ q: chk.q, a: value, type: f.type, ...(chk.company ? { company: chk.company } : {}), ...(chk.owned ? { ruleGaveUp: true } : {}) });
     }
     if (!entries.length) return;
     sendLearn(entries, `${A.name}, at ${via}`);
@@ -419,5 +454,5 @@
     return hit.a;
   }
 
-  Object.assign(AAF, { exactLearnedOption, learnedFill, sendLearn, learnSweep, watchSubmit, isSubmitControl, learnCheck, state, loadState, findLearned, learnedScope: scopeOf, learnBlock, pageCompanies, companyIn, usableLearned: usable, jobSearchPage, findLearnedFor, genericLabel, isProductUsage, noClaudeWhy, isRelationshipQ: isRelationship, SENSITIVE, AVAILABILITY_Q, isSecretInput, isSensitive, onApplicationPage, learn });
+  Object.assign(AAF, { exactLearnedOption, learnedFill, sendLearn, learnSweep, watchSubmit, isSubmitControl, learnCheck, state, loadState, findLearned, learnedScope: scopeOf, learnBlock, pageCompanies, companyIn, usableLearned: usable, jobSearchPage, hasApplicationForm, findLearnedFor, genericLabel, isProductUsage, noClaudeWhy, isRelationshipQ: isRelationship, SENSITIVE, AVAILABILITY_Q, isSecretInput, isSensitive, onApplicationPage, learn });
 })();

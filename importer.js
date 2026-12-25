@@ -39,7 +39,9 @@
     const def = getPath(DEFAULT_PROFILE, k) ?? LOAD_DEFAULTS[k];
     return def != null && String(def).trim() !== "" && String(v ?? "").trim() === String(def).trim();
   };
-  const emptyHere = (k, v) => !has(v) || isDefault(k, v);
+  // "Referred by an employee" starts as No without you choosing it, so a backup's Yes / Leave for me fills it; Leave for
+  // me is a value of its own, so an import never turns it into No.
+  const emptyHere = (k, v) => !has(v) || isDefault(k, v) || (k === "answers.referredByEmployee" && v === "No");
   const labelOf = (k) => {
     const el = $(`[data-k="${k}"]`)?.closest("label");
     return (el?.firstChild?.textContent || k).trim().replace(/\s*\(.*$/, "");

@@ -61,7 +61,13 @@ function Build-Page($fixture, $tree, $adapter, $dest) {
   const listeners = [];
   const any = () => new Proxy(function () {}, { get: (t, k) => (k === "then" ? undefined : any()), apply: () => Promise.resolve(undefined) });
   const loose = (o) => new Proxy(o, { get: (t, k) => (k in t ? t[k] : any()) });
-  const chrome = loose({ storage: window.chrome.storage, runtime: loose({ onMessage: { addListener: (fn) => listeners.push(fn) }, getManifest: () => ({ version: "test" }), getURL: (x) => x }) });
+  // chrome.storage.session outlives the page (a fixture may reload itself), as in the browser. A fixture with an iframe
+  // may set window.__bgSender (the frame's messages) and window.__bgChrome ({ tabs, scripting }).
+  const session = {
+    get: async (k) => { const v = JSON.parse(sessionStorage.getItem("t-session") || "{}"); return k in v ? { [k]: v[k] } : {}; },
+    set: async (o) => sessionStorage.setItem("t-session", JSON.stringify({ ...JSON.parse(sessionStorage.getItem("t-session") || "{}"), ...o })),
+  };
+  const chrome = loose({ ...window.__bgChrome, storage: { ...window.chrome.storage, session }, runtime: loose({ onMessage: { addListener: (fn) => listeners.push(fn) }, getManifest: () => ({ version: "test" }), getURL: (x) => x }) });
   // A fixture without its own __bgFetch keeps its CLASSIFY_LEARN stub: the learning classifier's HTTP call is answered
   // from it (questions in, { categories: { question: category } } or { error } out), anything else fails.
   const viaStub = async (url, opts) => {
@@ -85,7 +91,7 @@ function Build-Page($fixture, $tree, $adapter, $dest) {
     let done = false;
     const reply = (r) => { if (!done) { done = true; res(r); } };
     let waiting = false;
-    for (const fn of listeners) if (fn(msg, { tab: { id: 1 }, frameId: 0 }, reply) === true) waiting = true;
+    for (const fn of listeners) if (fn(msg, window.__bgSender || { tab: { id: 1 }, frameId: 0 }, reply) === true) waiting = true;
     if (!waiting) setTimeout(() => reply(undefined), 0);
   });
 '@

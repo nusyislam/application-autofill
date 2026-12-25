@@ -203,6 +203,28 @@ const BANNED = ["temperature", "top_p", "top_k"];
     reply = saved;
     if (c.saved.length === 1 && store.learned.length === 1 && store.learned[0].company === "fernmoor" && /no company/.test(d.dropped[0]?.kind || "")) console.log("ok   learn save: a referral of a client's official kept despite a previous-employment verdict; without a company not saved");
     else { console.log(`FAIL learn save referral: ${JSON.stringify({ c, d, learned: store.learned })}`); failed++; }
+    // A rule-owned category whose rule gave no answer (`ruleGaveUp`): kept, by the save, the classifier and the start-up
+    // purge; without the mark it's still refused / removed, and pay stays refused with it.
+    {
+      const verdict = (c) => { store.learnClassCache = {}; reply = { status: 200, json: { content: [{ type: "text", text: JSON.stringify([{ id: 0, category: c }]) }], stop_reason: "end_turn" } }; };
+      store.learned = [];
+      store.learnedDeleted = [];
+      const tp = "Have you worked as third party labor or an independent contractor to Fernmoor Bank?";
+      verdict("previous employment (work history rule)");
+      const e1 = await ctx.queueLearnSave([{ q: tp, a: "Yes", type: "dropdown", company: "fernmoor bank", ruleGaveUp: true }], "answer time");
+      verdict("years of experience");
+      const e2 = await ctx.queueLearnSave([{ q: "How many years of experience do you have with Python?", a: "3", type: "dropdown", ruleGaveUp: true }], "answer time");
+      const e3 = await ctx.queueLearnSave([{ q: "How many years of experience do you have with Java?", a: "3", type: "dropdown" }], "answer time");
+      const e4 = await ctx.queueLearnSave([{ q: "What are your salary expectations?", a: "50", type: "dropdown", ruleGaveUp: true }], "answer time");
+      store.learned.push({ q: "How many years of experience do you have with Go?", a: "1", type: "dropdown", updated: 1, classified: "general" });
+      for (const x of store.learned) { delete x.classified; }
+      verdict("years of experience");
+      await ctx.purgeLearned();
+      reply = saved;
+      const left = store.learned.map((x) => x.q.replace(/^.* (\S+)\?$/, "$1")).sort().join(", ");
+      if (e1.saved.length === 1 && e2.saved.length === 1 && !e3.saved.length && !e4.saved.length && left === "Bank, Python" && store.learned.every((x) => x.ruleGaveUp)) console.log("ok   learn save: rule-owned categories kept when the rule gave no answer (save, classifier, purge); unmarked ones and pay still refused");
+      else { console.log(`FAIL rule gave up: ${JSON.stringify({ e1, e2, e3, e4, learned: store.learned })}`); failed++; }
+    }
     // A self-assessment (Ashby, live): Haiku called "Which best describes your hands-on experience ...?" a job-specific
     // requirement; it describes you, so the classifier can't veto it (saved general). The job's own conditions still can.
     store.learned = [];

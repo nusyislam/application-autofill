@@ -267,12 +267,14 @@
     else if (!was.submittedAt) list[i] = { ...was, submittedAt: iso(now) };
     return { entry: list[i], changed: list[i] !== was };
   }
-  // The toast's Undo: only a submitted entry goes back to filled; a later status stays.
-  function undoSubmitted(list, key) {
+  // A toast's Undo: only a submitted entry goes back; a later status stays. `before` = { status, submittedAt } as they were
+  // when it was marked, restored exactly; without it, back to filled with no date.
+  function undoSubmitted(list, key, before) {
     const i = find(list, key);
     if (i < 0) return null;
     const was = list[i];
-    if (was.status === "submitted") list[i] = setStatus(was, "filled");
+    const st = statusOf(before?.status);
+    if (was.status === "submitted") list[i] = st && st !== "submitted" ? { ...was, status: st, submittedAt: iso(before.submittedAt) } : setStatus(was, "filled");
     return { entry: list[i], changed: list[i] !== was };
   }
   // Entries saved with the role as their company (Rippling, before the company sources were checked): the company the

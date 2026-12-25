@@ -2,6 +2,53 @@
 
 // What last marked a tracked job submitted ("button" / "page"), for the toast that is on screen; never stored.
 const trackBy = new Map();
+// The submitted toast (shared/donetoast.js AAF_SUBMITTED_TOAST) a tab still has to show: written once the tracker has saved
+// a job the page confirmed, taken off when the toast has been on screen for 2 s (TRACK_SEEN), was closed or undone. So a
+// page that goes away too soon leaves it to the next page of that tab where the extension runs, for 2 minutes. In
+// chrome.storage.session (memory only, no extra permission), { tabId: { key, name, was, submittedAt, at, frame, until } }.
+const NOTICE_MS = 2 * 60e3;
+let noticeQ = Promise.resolve();
+function notices(fn) {
+  const run = noticeQ.then(async () => {
+    const all = (await chrome.storage.session.get("submittedNotices")).submittedNotices || {};
+    const r = await fn(all);
+    for (const id of Object.keys(all)) if (Date.now() - all[id].at > NOTICE_MS) delete all[id];
+    await chrome.storage.session.set({ submittedNotices: all });
+    return r;
+  });
+  noticeQ = run.catch(() => {});
+  return run;
+}
+// The tab's notice for one of its frames: { notice }, { expired: true } or {}. While one frame has it, no other child frame
+// gets it (one toast, not one per frame); the frame that has it may ask again (it was reloaded), and so may the top frame.
+const takeNotice = (sender) =>
+  notices(async (all) => {
+    const id = sender.tab.id;
+    const frame = sender.frameId || 0;
+    const n = all[id];
+    if (!n) return {};
+    if (Date.now() - n.at > NOTICE_MS) return delete all[id], { expired: true };
+    if (frame && n.frame != null && n.frame !== frame && Date.now() < n.until) return {};
+    const { applications } = await chrome.storage.local.get("applications");
+    const e = (Array.isArray(applications) ? applications : []).find((x) => globalThis.AAF_TRACK.keyOf(x) === n.key);
+    if (e?.status !== "submitted" || e.submittedAt !== n.submittedAt) return delete all[id], {}; // changed since
+    Object.assign(n, { frame, until: Date.now() + 10000 });
+    return { notice: { key: n.key, name: n.name, was: n.was, submittedAt: n.submittedAt } };
+  });
+const dropNotice = (tabId, key) => notices((all) => void (all[tabId]?.key === key && delete all[tabId]));
+// A child frame's notice goes to the TOP frame, like the Done toast: through our content script there, else by injecting
+// exactly the toast function. { result: "" } = neither is possible, the frame shows it itself.
+async function noticeInTop(tabId, data) {
+  try {
+    const r = await chrome.tabs.sendMessage(tabId, { type: "SHOW_SUBMITTED", data }, { frameId: 0 });
+    if (r) return { result: r };
+  } catch {}
+  try {
+    const [r] = await chrome.scripting.executeScript({ target: { tabId, frameIds: [0] }, func: globalThis.AAF_SUBMITTED_TOAST, args: [data, {}] });
+    return { result: r?.result || "" };
+  } catch {}
+  return { result: "" };
+}
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   // An unthrottled timer for content scripts in hidden tabs (shared/core.js delay()): this worker's
   // timers don't depend on the tab's visibility, and the answer reaches the tab as a message.
@@ -126,19 +173,69 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   if (msg?.type === "TRACK_FILL" || msg?.type === "TRACK_SUBMIT" || msg?.type === "TRACK_UNDO") {
     const T = globalThis.AAF_TRACK;
     const by = msg.by === "page" ? "page" : "button";
-    T.change((s) => {
-      if (msg.type === "TRACK_FILL") return T.recordFill(s.list, msg.entry);
-      if (msg.type === "TRACK_UNDO") return trackBy.delete(msg.key), T.undoSubmitted(s.list, msg.key);
+    T.change(async (s) => {
+      // Jobs you took back with a toast's Undo ({ key: when }): the same confirmation never marks one again, only a submit
+      // click made after the Undo, or you.
+      const undone = (await chrome.storage.local.get("applicationsUndone")).applicationsUndone || {};
+      const keep = (o) => chrome.storage.local.set({ applicationsUndone: Object.fromEntries(Object.entries(o).sort((a, b) => b[1] - a[1]).slice(0, 500)) });
+      const forget = async (key) => {
+        if (!undone[key]) return;
+        delete undone[key];
+        await keep(undone);
+      };
+      if (msg.type === "TRACK_FILL") {
+        const r = T.recordFill(s.list, msg.entry);
+        if (r?.added) await forget(T.keyOf(r.entry)); // a new entry starts over
+        return r;
+      }
+      if (msg.type === "TRACK_UNDO") {
+        trackBy.delete(msg.key);
+        const r = T.undoSubmitted(s.list, msg.key, msg.was);
+        if (r?.changed) await keep({ ...undone, [msg.key]: Date.now() });
+        return r;
+      }
+      const was = s.list.find((x) => T.keyOf(x) === msg.key);
+      if (by === "page" && was?.status === "filled" && undone[msg.key] && !(msg.clickAt > undone[msg.key])) return { entry: was, changed: false, undone: true };
       const r = T.markSubmitted(s.list, msg.key, Date.parse(msg.at || "") || Date.now());
       if (r?.changed) trackBy.set(msg.key, { by, at: r.entry.submittedAt }); // before the list is saved: the toast asks as soon as it changes
-      return r;
+      if (r) await forget(msg.key);
+      return r && { ...r, ...(was.status !== "submitted" && r.entry.status === "submitted" && { was: { status: was.status, submittedAt: was.submittedAt || "" } }) };
     })
+      .then(async (r) => {
+        // Saved: the page that asked shows the toast (or the tab's next one, when this one goes away first).
+        const id = sender.tab?.id;
+        if (id == null || !r?.entry) return r;
+        try {
+          if (msg.type === "TRACK_UNDO") await dropNotice(id, msg.key);
+          if (msg.type !== "TRACK_SUBMIT" || by !== "page") return r;
+          if (r.was) await notices((all) => void (all[id] = { key: msg.key, name: [r.entry.company, r.entry.role].filter(Boolean).join(" / "), was: r.was, submittedAt: r.entry.submittedAt, at: Date.now() }));
+          const got = await takeNotice(sender);
+          return got.notice?.key === msg.key ? { ...r, notice: got.notice } : r;
+        } catch (e) {
+          console.warn(`[autofill] submitted toast: failed: ${e.message}`);
+          return r;
+        }
+      })
       .then((r) => {
         const what = msg.type === "TRACK_UNDO" ? "Undo in the toast, back to filled:" : r?.added ? "added" : `submitted (${by === "page" ? "the page confirmed it" : "Mark submitted button"}):`;
         if (r?.entry && (r.added || r.changed)) console.info(`[autofill] tracker: ${what} ${T.label(r.entry)}`);
         sendResponse(r || {}); // {} = no such entry
       })
       .catch((e) => sendResponse({ error: e.message }));
+    return true;
+  }
+  // The submitted toast: a page of this tab asks for one that is still to be shown, a child frame has it shown on top, and
+  // the toast says it has been seen.
+  if (msg?.type === "TRACK_NOTICE" && sender.tab) {
+    takeNotice(sender).then(sendResponse, (e) => sendResponse({ error: e.message }));
+    return true;
+  }
+  if (msg?.type === "TRACK_NOTICE_TOP" && sender.tab) {
+    noticeInTop(sender.tab.id, msg.data || {}).then(sendResponse);
+    return true;
+  }
+  if (msg?.type === "TRACK_SEEN" && sender.tab) {
+    dropNotice(sender.tab.id, msg.key).then(() => sendResponse({ ok: true }), (e) => sendResponse({ error: e.message }));
     return true;
   }
   // The Done toast asks this whenever the list changes: the entry's status, and what set it when it was one of the above.
@@ -967,7 +1064,10 @@ async function saveLearned(entries, via = "") {
   const dropped = [];
   for (const x of entries) {
     const kind = kinds[String(x.q).trim()] || "";
-    if (kind && kind !== "general" && classifierMayVeto(x)) {
+    // A rule-owned category (previous employment, years of experience ...): the page only sends an answer when the rule
+    // gave none, so it's saved (previous employment for one company only).
+    const owned = RULES.RULE_OWNED.has(kind) && !(/^previous employment/.test(kind) && !x.company);
+    if (kind && kind !== "general" && classifierMayVeto(x) && !owned) {
       dropped.push({ q: x.q, kind, classified: true });
       console.log(`[autofill] learn not saved: ${String(x.q).slice(0, 100)} (${kind}, classified)${at}`);
       continue;
@@ -977,9 +1077,9 @@ async function saveLearned(entries, via = "") {
       console.log(`[autofill] learn not saved: ${String(x.q).slice(0, 100)} (a relationships question with no company to keep it for; never saved as a general answer)${at}`);
       continue;
     }
-    if (kind && kind !== "general") console.log(`[autofill] learn: classified "${kind}", but ${isSelfAssess(x) ? "a self-assessment of your own experience describes you, not the job" : `a relationships question for ${x.company} is yours to answer`}: saved anyway: ${String(x.q).slice(0, 100)}`);
+    if (kind && kind !== "general") console.log(`[autofill] learn: classified "${kind}", but ${owned && classifierMayVeto(x) ? "the rule for it gave no answer" : isSelfAssess(x) ? "a self-assessment of your own experience describes you, not the job" : `a relationships question for ${x.company} is yours to answer`}: saved anyway: ${String(x.q).slice(0, 100)}`);
     // The pattern checks once more, with the entry's company (free text is allowed only for one company).
-    const cat = RULES.blockedCategory(x.q, x.type, x.a, x.company);
+    const cat = RULES.blockedCategory(x.q, x.type, x.a, x.company, x.ruleGaveUp);
     if (cat) {
       dropped.push({ q: x.q, kind: cat });
       console.log(`[autofill] learn not saved: ${String(x.q).slice(0, 100)} (${cat})${at}`);
@@ -988,7 +1088,7 @@ async function saveLearned(entries, via = "") {
     const n = RULES.norm(x.q);
     const i = learned.findIndex((y) => RULES.norm(y.q) === n && (y.company || "") === (x.company || ""));
     const same = i >= 0 && learned[i].a === x.a && !learned[i].pending;
-    const entry = { q: x.q, a: x.a, type: x.type, updated: Date.now(), ...(kind ? { classified: kind } : {}), ...(x.company ? { company: x.company } : {}), ...(same || settings.learnNoReview ? {} : { pending: true }) };
+    const entry = { q: x.q, a: x.a, type: x.type, updated: Date.now(), ...(kind ? { classified: kind } : {}), ...(x.company ? { company: x.company } : {}), ...(x.ruleGaveUp || owned ? { ruleGaveUp: true } : {}), ...(same || settings.learnNoReview ? {} : { pending: true }) };
     // One entry per question and scope: a later save (a checkbox group's final set) replaces it, never a second entry.
     if (i >= 0 && learned[i].pending && entry.pending && learned[i].a !== x.a) console.log(`[autofill] learn: replaced the pending answer ${JSON.stringify(String(learned[i].a).slice(0, 60))} for ${String(x.q).slice(0, 80)}${at}`);
     if (i >= 0) learned[i] = entry;
@@ -1013,7 +1113,7 @@ async function classifyPending() {
   const moved = [];
   for (const x of learned) {
     const cat = x.pending && !x.classified ? res.categories[String(x.q).trim()] : null;
-    if (cat && cat !== "general") moved.push({ ...x, deletedAt: now, reason: `removed automatically (${cat}, classified)` });
+    if (cat && cat !== "general" && !(x.ruleGaveUp && RULES.RULE_OWNED.has(cat))) moved.push({ ...x, deletedAt: now, reason: `removed automatically (${cat}, classified)` });
     else keep.push(x.pending && !x.classified && cat ? { ...x, classified: cat } : x);
   }
   await chrome.storage.local.set({ learned: keep, learnedDeleted: RULES.pruneDeleted([...moved, ...learnedDeleted], now) });
@@ -1041,7 +1141,7 @@ async function purgeLearned() {
       x = fx;
       scoped++;
     }
-    const cat = x.restored ? null : RULES.blockedCategory(x.q, x.type, x.a, x.company);
+    const cat = x.restored ? null : RULES.blockedCategory(x.q, x.type, x.a, x.company, x.ruleGaveUp);
     if (cat) moved.push({ ...x, deletedAt: now, reason: `removed automatically (${cat})` });
     else keep.push(x);
   }
@@ -1050,7 +1150,7 @@ async function purgeLearned() {
   const back = [];
   const stillDeleted = [];
   for (const x of learnedDeleted) {
-    if (/^removed automatically/.test(x.reason || "") && !/, classified\)$/.test(x.reason || "") && !RULES.blockedCategory(x.q, x.type, x.a, x.company) && !keep.some((k) => RULES.norm(k.q) === RULES.norm(x.q))) {
+    if (/^removed automatically/.test(x.reason || "") && !/, classified\)$/.test(x.reason || "") && !RULES.blockedCategory(x.q, x.type, x.a, x.company, x.ruleGaveUp) && !keep.some((k) => RULES.norm(k.q) === RULES.norm(x.q))) {
       const { deletedAt, reason, ...entry } = x;
       delete entry.pending;
       back.push(entry);

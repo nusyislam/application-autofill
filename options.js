@@ -81,6 +81,8 @@ const DEFAULT_PROFILE = {
     clearance: "",
     travel: "Maximum",
     restrictions: "None",
+    // No / Yes / Leave for me. Keep the default in sync with notReferred in shared/profile.js.
+    referredByEmployee: "No",
     previousEmployers: "",
     // Office attendance: job locations you can commute to (|-separated). Keep in sync with
     // DEFAULT_OFFICE_METRO in shared/profile.js.
@@ -167,7 +169,7 @@ function tagFor(x) {
 function categoryPicker(i) {
   const sel = document.createElement("select");
   sel.title = "Change the category (Automatic = what the rules say)";
-  const auto = RULES.categoryOf(learned[i].q, learned[i].type, learned[i].a, "", learned[i].company);
+  const auto = RULES.categoryOf(learned[i].q, learned[i].type, learned[i].a, "", learned[i].company, learned[i].ruleGaveUp);
   sel.add(new Option(`Automatic (${auto.category})`, ""));
   for (const c of RULES.CATEGORY_NAMES) sel.add(new Option(c, c));
   sel.value = learned[i].category || "";

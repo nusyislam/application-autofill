@@ -1896,6 +1896,18 @@
             if (k >= 1) mark(f, "review");
             return true;
           }
+          // A broader option your own field contains ("Engineering" for "Computer Engineering"), your field not being in
+          // the list: a true substitute, kept blue like a degree substitute.
+          const words = (t) => (AAF.fieldKey(t) || "").split(" ").filter(Boolean);
+          const mine = words(v.steps[0][0]);
+          const its = words(cur);
+          if (its.length && its.length < mine.length && its.every((w) => mine.includes(w))) {
+            dbg(`${v.what}: "${v.steps[0][0]}" isn't in the list; kept prefilled "${cur}" as a substitute (a broader option that covers it), marked blue`);
+            f.picked = cur;
+            f.keptOnly = true;
+            mark(f, "review");
+            return true;
+          }
           dbg(`${v.what}: kept prefilled "${cur}" (none of your steps, and "${v.steps[0][0]}" isn't in the list; a later fallback never replaces it), left for you (yellow)`);
           f.held = true;
           mark(f, "needs");

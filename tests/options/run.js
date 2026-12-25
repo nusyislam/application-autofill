@@ -26,7 +26,7 @@ const only = arg("--only") || "";
 // --dump <pdf under the repo>: print the text pdftext.js extracts from that file (e.g. your own resume saved as
 // tests/options/<name>-raw.pdf, git-ignored), nothing else.
 const dump = arg("--dump");
-const SCENARIOS = dump ? ["dump"] : ["empty", "api-only", "filled", "resume", "skipped", "pdf", "pdf-old", "next", "done", "clear-default", "clear-ticked", "clear-cancel", "clear-export", "reload-setup", "reload-outside", "leave-warns", "prefill-setup", "prefill-nokey", "prefill-existing", "prefill-links", "autofill-outside", "autofill-setup", "import-empty", "import-replace", "import-cancel", "start-date", "travel", "summary", "apps", "apps-csv", "apps-backup", "apps-empty", "apps-view", "apps-narrow", "nav", "nav-narrow"].filter((s) => s.startsWith(only));
+const SCENARIOS = dump ? ["dump"] : ["empty", "api-only", "filled", "resume", "skipped", "pdf", "pdf-old", "next", "done", "clear-default", "clear-ticked", "clear-cancel", "clear-export", "reload-setup", "reload-outside", "leave-warns", "prefill-setup", "prefill-nokey", "prefill-existing", "prefill-links", "autofill-outside", "autofill-setup", "import-empty", "import-replace", "import-cancel", "start-date", "travel", "referred", "summary", "apps", "apps-csv", "apps-backup", "apps-empty", "apps-view", "apps-narrow", "nav", "nav-narrow"].filter((s) => s.startsWith(only));
 // Window sizes for scenarios that depend on the width (the section navigation: a sidebar at 1280 px, a dropdown at 700).
 // These run in real time through the DevTools protocol (runCdp): under --virtual-time-budget headless Edge renders no
 // frames, so a smooth scroll never moves and IntersectionObserver never fires after a scroll.
@@ -76,7 +76,7 @@ function runEdge(url, profileDir, size) {
 // "@@BEGIN ... @@END" text, like --dump-dom.
 async function runCdp(url, profileDir, [w, h], shotFile, shotAt = "secFixed") {
   fs.rmSync(profileDir, { recursive: true, force: true });
-  const p = spawn(edge, ["--headless=new", "--disable-gpu", "--no-first-run", "--no-default-browser-check", `--user-data-dir=${profileDir}`, "--remote-debugging-address=127.0.0.1", "--remote-debugging-port=0", `--window-size=${w},${h}`, "about:blank"]);
+  const p = spawn(edge, ["--headless=new", "--disable-gpu", "--no-first-run", "--no-default-browser-check", `--user-data-dir=${profileDir}`, "--remote-debugging-address=127.0.0.1", "--remote-debugging-port=0", "--disable-backgrounding-occluded-windows", "--disable-renderer-backgrounding", "--disable-background-timer-throttling", "--disable-features=CalculateNativeWinOcclusion", `--window-size=${w},${h}`, "about:blank"]);
   p.stderr.on("data", () => {});
   const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
   let browserWs = null;
@@ -98,6 +98,7 @@ async function runCdp(url, profileDir, [w, h], shotFile, shotAt = "secFixed") {
     const send = (method, params = {}) => new Promise((r) => { const n = ++id; waiting.set(n, r); ws.send(JSON.stringify({ id: n, method, params })); });
     const evaluate = async (expr) => (await send("Runtime.evaluate", { expression: expr, returnByValue: true, awaitPromise: true })).result?.result?.value;
     await send("Emulation.setDeviceMetricsOverride", { width: w, height: h, deviceScaleFactor: 1, mobile: false });
+    await send("Emulation.setFocusEmulationEnabled", { enabled: true });
     await send("Page.navigate", { url });
     let report = "";
     for (let i = 0; i < 1200 && !report; i++) {

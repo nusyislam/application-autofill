@@ -1,0 +1,113 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Job Application for Data Engineer at Brambleton</title>
+<!-- The submitted toast when submitting loads a new page (real reloads; fake data, fictional Brambleton): the confirmation page, reloaded, Undo then reload, a page that goes away before the toast is seen, an expired one. -->
+<script>
+window.__logs = [];
+window.__errors = [];
+const origLog = console.log;
+console.log = (...a) => {
+  if (a[0] === "[autofill]") window.__logs.push(a.slice(1).map((x) => (typeof x === "string" ? x : JSON.stringify(x))).join(" "));
+  origLog(...a);
+};
+window.addEventListener("error", (e) => window.__errors.push("error: " + e.message + " @ " + (e.filename || "").split("/").pop() + ":" + e.lineno));
+window.addEventListener("unhandledrejection", (e) => window.__errors.push("rejection: " + (e.reason && e.reason.stack || e.reason)));
+const STORE = JSON.parse(sessionStorage.getItem("t-store") || "null") || {
+  profile: { firstName: "Test", lastName: "Applicant", email: "test@example.com", answers: { workAuth: "Yes" }, eeo: {}, api: {} },
+  settings: { useAI: false, learn: true, drafts: false },
+  learned: [],
+};
+let onMsg = null;
+window.chrome = {
+  storage: {
+    local: {
+      get: async (keys) => {
+        const ks = typeof keys === "string" ? [keys] : Array.isArray(keys) ? keys : Object.keys(keys || {});
+        const out = {};
+        for (const k of ks) if (STORE[k] !== undefined) out[k] = JSON.parse(JSON.stringify(STORE[k]));
+        return out;
+      },
+      set: async (o) => void Object.assign(STORE, JSON.parse(JSON.stringify(o))),
+    },
+    onChanged: { addListener: () => {} },
+  },
+  runtime: { id: "test-extension", onMessage: { addListener: (fn) => (onMsg = fn) }, sendMessage: async (m) => { if (!/^TRACK_/.test(m.type)) return {}; while (!window.__bgSend) await new Promise((r) => setTimeout(r, 5)); return window.__bgSend(m); } }, // the page's scripts load before the worker stand-in
+};
+window.__runFill = () => new Promise((res) => onMsg({ type: "FILL" }, {}, res));
+</script>
+</head>
+<body>
+
+<div id="page"></div>
+<script>
+// Each stage is one page load: [what, job, confirmation page?, what it does].
+const STAGES = [
+  ["form 1", 1, false, "submit"],
+  ["confirmation 1", 1, true, "stay"],
+  ["confirmation 1, reloaded", 1, true, "stay"],
+  ["form 2", 2, false, "submit"],
+  ["confirmation 2", 2, true, "undo"],
+  ["confirmation 2, reloaded after Undo", 2, true, "stay"],
+  ["form 3", 3, false, "submit"],
+  ["confirmation 3, gone at once", 3, true, "leave"],
+  ["the tab's next page", 4, false, "stay"],
+  ["that page, reloaded", 4, false, "stay"],
+  ["form 5", 5, false, "submit"],
+  ["confirmation 5, gone at once", 5, true, "leave late"],
+  ["a page 3 minutes later", 4, false, "stay"],
+];
+const STAGE = Number(sessionStorage.getItem("t-stage") || 0);
+const [WHAT, JOB, CONFIRMED, DO] = STAGES[STAGE];
+document.getElementById("page").innerHTML = CONFIRMED ? "<h1>Thank you for applying.</h1><p>Your application has been received.</p>" : '<form id="application-form"><div class="field-wrapper"><label for="first_name">First Name</label><input id="first_name" type="text"></div><div class="field-wrapper"><label for="last_name">Last Name</label><input id="last_name" type="text"></div><button type="submit" id="submit">Submit application</button></form>';
+document.querySelector("form")?.addEventListener("submit", (e) => e.preventDefault());
+window.AAF_TEST_URL = "https://job-boards.greenhouse.io/brambleton/jobs/420000" + JOB + (CONFIRMED ? "/confirmation" : "");
+</script>
+<pre id="out"></pre>
+<!--SCRIPTS-->
+<!--BACKGROUND-->
+<script>
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const lines = JSON.parse(sessionStorage.getItem("t-lines") || "[]");
+const sub = (d = document) => d.getElementById("aaf-submitted-toast");
+const text = (h) => { const r = h.shadowRoot; return r.querySelector(".msg").textContent + [...r.querySelectorAll("button")].map((x) => " [" + (x.className === "x" ? "Close" : x.textContent) + "]").join(""); };
+const now = (d = document) => (d.getElementById("aaf-done-toast") ? "Done toast" : "") + (d.getElementById("aaf-done-toast") && sub(d) ? " AND " : "") + (sub(d) ? "toast: " + text(sub(d)) : "") || "no toast";
+const show = (what) => {
+  for (const l of window.__logs.splice(0)) if (/submitted toast|tracker:/.test(l)) lines.push("LOG " + what + ": " + l);
+  lines.push("FIELD " + what + ": = " + now() + " | tracker: " + ((STORE.applications || []).find((e) => e.url.endsWith("420000" + JOB))?.status || "none"));
+};
+const go = () => { for (const e of window.__errors) lines.push("ERR " + e); sessionStorage.setItem("t-store", JSON.stringify(STORE)); sessionStorage.setItem("t-stage", STAGE + 1); sessionStorage.setItem("t-lines", JSON.stringify(lines)); location.reload(); return new Promise(() => {}); };
+setTimeout(async () => {
+  window.AAF_TEST_TRUSTED_EVENTS = true; // fixtures can't make trusted events
+  try {
+    if (DO === "submit") {
+      await window.__runFill();
+      document.getElementById("submit").click();
+      await sleep(200);
+    } else if (/leave/.test(DO)) {
+      for (let i = 0; i < 40 && !sub(); i++) await sleep(50);
+      show(WHAT);
+      if (DO === "leave late") { // three minutes pass
+        const s = JSON.parse(sessionStorage.getItem("t-session") || "{}");
+        for (const n of Object.values(s.submittedNotices || {})) n.at -= 180000;
+        sessionStorage.setItem("t-session", JSON.stringify(s));
+      }
+    } else {
+      await sleep(3000);
+      show(WHAT);
+      if (DO === "undo") {
+        sub()?.shadowRoot.querySelector(".undo").click();
+        await sleep(300);
+        show("Undo on it");
+        // A click left armed from before the Undo doesn't mark it again either.
+        sessionStorage.setItem("aaf-track-armed", JSON.stringify({ key: "greenhouse/4200002", at: Date.now() - 5000, doc: "x", had: [] }));
+      }
+    }
+    if (STAGE + 1 < STAGES.length) await go();
+  } catch (e) { window.__errors.push("run: " + e.stack); }
+  document.getElementById("out").textContent = "@@BEGIN\n" + [...lines, ...window.__errors.map((e) => "ERR " + e)].join("\n") + "\n@@END";
+}, 500);
+</script>
+</body>
+</html>

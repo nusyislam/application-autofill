@@ -9,7 +9,7 @@
 // - `AAF.watchSubmission()` (main.js, at load): your click on the page's own submit button arms a watch (sessionStorage,
 //   10 minutes, so it survives the page change); the entry is marked submitted only when the page then says so: the
 //   portal's confirmation address, or a sentence like "Thank you for applying" that wasn't there before the click. A click
-//   alone never marks anything.
+//   alone never marks anything. Then the submitted toast, unless the Done toast is still there to say it.
 (() => {
   const AAF = globalThis.AAF;
   if (!AAF.once("tracker")) return;
@@ -228,14 +228,47 @@
     const why = confirmed(a);
     if (!why) return false;
     saving = true;
-    const r = await send({ type: "TRACK_SUBMIT", key: a.key, by: "page" });
+    const r = await send({ type: "TRACK_SUBMIT", key: a.key, by: "page", clickAt: a.at });
     saving = false;
-    if (!r || r.error) return false; // not saved (the worker was restarting): the next check tries again
+    if (!r || r.error) {
+      // Not saved (the worker was restarting): the next check tries again.
+      if (!a.failed) skipped("not saved yet, trying again");
+      if (!a.failed) put(ARMED, { ...a, failed: true });
+      return false;
+    }
     put(ARMED, null);
     if (!r.entry) dbg(`tracker: submission confirmed (${why}), but this job isn't in the tracker (never filled here): nothing marked`);
     else if (r.changed) dbg(`tracker: submission confirmed after your submit click (${why}): ${T.label(r.entry)} marked submitted`);
+    else if (r.undone) dbg(`tracker: submission confirmed (${why}), but you undid it for ${T.label(r.entry)}: not marked again`);
     else dbg(`tracker: submission confirmed (${why}); ${T.label(r.entry)} already is ${r.entry.status}`);
+    await afterMark(r);
     return true;
+  }
+
+  // ------------------------------------------------------------- the submitted toast
+  // A job just marked submitted by the page, with the Done toast no longer on screen: a small toast with an Undo
+  // (donetoast.js AAF_SUBMITTED_TOAST). background.js hands out the notice (`r.notice`) once the list is saved, and keeps
+  // it for the tab's next page until the toast has been seen.
+  const skipped = (why) => dbg(`submitted toast: skipped (${why})`);
+  const inFrame = window.top !== window;
+  async function showSubmitted(n) {
+    let r = "";
+    // The Done toast of an embedded form is in the top page, or in this frame when the top page couldn't take it.
+    if (!inFrame || document.getElementById("aaf-done-toast")) r = globalThis.AAF_SUBMITTED_TOAST(n);
+    else r = (await send({ type: "TRACK_NOTICE_TOP", data: n }))?.result || globalThis.AAF_SUBMITTED_TOAST(n, { frame: true });
+    if (r === "shown") dbg(`submitted toast: shown: ${n.name || "(no company or role)"}`);
+    else skipped(r);
+  }
+  async function afterMark(r) {
+    if (r.notice) await showSubmitted(r.notice);
+    else skipped(!r.entry ? "not a job you filled here" : r.undone ? "you undid it for this job" : r.was ? "another page of this tab has it" : `the status didn't change: ${r.entry.status}`);
+  }
+  // At load: one left over from the page before.
+  async function leftOver() {
+    if (inFrame && (innerWidth < 200 || innerHeight < 100)) return; // a frame nobody sees
+    const r = await send({ type: "TRACK_NOTICE" });
+    if (r?.notice) await showSubmitted(r.notice);
+    else if (r?.expired) skipped("expired: more than 2 minutes since it was marked");
   }
   const poll = () => (timer ||= setInterval(check, 1500));
   const NOT_SUBMIT = /^(next|continue|save\b.*|back|previous|search|cancel|upload|attach|remove|add\b.*|delete|edit|log ?in|sign ?in|sign ?up|create (an )?account|close)$/;
@@ -272,8 +305,10 @@
     const st = await send({ type: "TRACK_STATUS", key });
     const r = st?.status === "filled" ? await send({ type: "TRACK_SUBMIT", key, by: "page" }) : null;
     if (!st || st.error || (st.status === "filled" && (!r || r.error))) return void appliedDone.delete(key); // the worker was restarting: the next check tries again
-    if (r?.entry) dbg(`tracker: ${says}: ${T.label(r.entry)} marked submitted`);
+    if (r?.undone) dbg(`tracker: ${says}, but you undid it for ${T.label(r.entry)}: not marked again`);
+    else if (r?.entry) dbg(`tracker: ${says}: ${T.label(r.entry)} marked submitted`);
     else dbg(`tracker: ${says}; ${st.status ? `this job already is ${st.status}` : "this job isn't in the tracker (never filled here): nothing added"}`);
+    if (r) await afterMark(r);
   }
   function watchSubmission() {
     if (AAF.adapter.appliedShown) {
@@ -282,10 +317,15 @@
     const trusted = (e) => AAF.trustedEvent(e);
     document.addEventListener("click", (e) => { if (trusted(e) && AAF.isSubmitControl(e.target)) arm(e.target); }, true);
     document.addEventListener("submit", (e) => { if (trusted(e)) arm(e.submitter); }, true);
-    if (get(ARMED)) {
+    if (!inFrame)
+      chrome.runtime.onMessage.addListener((msg, _s, sendResponse) => {
+        if (msg?.type === "SHOW_SUBMITTED" && msg.data) sendResponse(globalThis.AAF_SUBMITTED_TOAST(msg.data));
+      });
+    leftOver().catch(() => {}).then(() => {
+      if (!get(ARMED)) return;
       check();
       poll();
-    }
+    });
   }
 
   Object.assign(AAF, { trackFill, watchSubmission });
